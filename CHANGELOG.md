@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persisted records; CI runs them with four Julia threads (RM-2114, #122).
 - The synthetic ZMQ test uses an OS-assigned loopback port on Windows, where
   the IPC transport is unavailable; config fixtures escape Windows log paths.
+### Fixed
+
+- `walk_forward_splits` can count `embargo` and `max_horizon` in event-sequence
+  distance via `row_sequences`, so a horizon declared in events is not under-covered
+  when several rows share one sequence (RM-2220, #110).
 
 ### Documentation
 
