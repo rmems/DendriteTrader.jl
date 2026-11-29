@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Observation latency is sampled before waiting for engine state, so contention
+  does not inflate signal observation time (RM-2114, #122). Logging remains
+  synchronous; its blocking and shutdown/persistence semantics are documented.
 - `ExecutionEngine` serializes `execute_signal!` with `portfolio_risk`, `fill_rate`,
   and `events` under a `state_lock`, so concurrent trades cannot jointly exceed
   `max_portfolio_exposure` through stale checks (RM-2114, #101). `events` returns

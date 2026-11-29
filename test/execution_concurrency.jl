@@ -201,6 +201,22 @@ end
     @test engine.executed_signals + engine.rejected_signals == engine.total_signals
     @test length(events(engine)) == engine.total_signals
 
+    # Sampling after state_lock would include the forced wait. Compare against
+    # the owner's timestamp immediately before release, without a speed limit.
+    timed = ExecutionEngine()
+    released_ns = Ref{Int64}(0)
+    signal = TradeSignal("TIMING", Buy, 100.0, 1.0, 0.9f0, 1_000)
+    decision = check_lock_contention(
+        timed.state_lock,
+        () -> execute_signal!(timed, signal; position_units_override = 1.0),
+        () -> released_ns[] = round(Int64, time() * 1_000_000_000),
+    )
+    @test decision.latency_ns < released_ns[] - signal.timestamp_ns
+    @test only(events(timed)).latency_ns == decision.latency_ns
+    replay = execute_signal!(timed, signal; observed_ns = 1_750, position_units_override = 1.0)
+    @test replay.latency_ns == 750
+    @test events(timed)[end].latency_ns == 750
+
     # Concurrent executors and readers (exposure, fill rate, event snapshot)
     # plus a log flush must not corrupt counters, positions, or the log.
     mktempdir() do dir

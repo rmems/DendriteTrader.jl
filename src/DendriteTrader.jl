@@ -619,6 +619,14 @@ copy. Direct access to `positions`, `last_prices`, the signal counters, or the
 `events` vector is not concurrency-safe. `flush_log!` and `close_log!` may run
 alongside `execute_signal!` (they use `log_lock` only). `start!` / `stop!` are
 unchanged: `should_stop` is already an atomic flag.
+
+Event serialization and file writes run synchronously while `state_lock` is
+held, preserving the order of state changes and log records. Slow log I/O can
+therefore delay other executions and state readers. This research engine does
+not provide a bounded execution-latency guarantee.
+
+Use the keyword constructor below. The generated positional constructor exposes
+internal fields and is not a stable construction interface.
 """
 mutable struct ExecutionEngine
     confidence_threshold::Float32
@@ -643,6 +651,15 @@ end
     close_log!(engine)
 
 Flush and close the event log file handle, if one is open.
+
+This disables further file logging, but does not stop execution or wait for
+in-flight calls. If a concurrent close acquires `log_lock` before an execution's
+write, that event remains in memory only. For a complete log, stop submitting
+signals and wait for all execution tasks before flushing and closing.
+
+Closing is best-effort (errors are suppressed, including during finalization).
+Call `flush_log!` first when flush errors must be reported to the caller; neither
+operation guarantees durable storage after an operating-system failure.
 """
 function close_log!(engine::ExecutionEngine)
     lock(engine.log_lock) do
@@ -884,7 +901,8 @@ end
 Process one signal: gate by confidence, size via Kelly, update positions.
 
 `observed_ns` supplies a deterministic observation timestamp for replay. Live callers
-omit it to use the wall clock. `position_units_override` is reserved for simulators
+omit it to sample the wall clock before waiting for `state_lock`, so reported
+observation latency excludes time waiting for the engine. `position_units_override` is reserved for simulators
 that must apply an explicit filled quantity, such as a full-position close; the
 decision event and position ledger both use the overridden quantity.
 
@@ -945,9 +963,9 @@ function execute_signal!(
     observed_ns::Union{Nothing, Integer} = nothing,
     position_units_override::Union{Nothing, Real} = nothing,
 )::ExecutionDecision
+    lat = observed_ns === nothing ? latency_ns(signal) : latency_ns(signal, observed_ns)
     return lock(engine.state_lock) do
         engine.total_signals += 1
-        lat = observed_ns === nothing ? latency_ns(signal) : latency_ns(signal, observed_ns)
 
         if !passes_gate(signal, engine.confidence_threshold)
             engine.rejected_signals += 1
