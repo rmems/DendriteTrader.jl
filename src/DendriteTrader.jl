@@ -673,9 +673,6 @@ function flush_log!(engine::ExecutionEngine)
 end
 
 function _write_event!(engine::ExecutionEngine, event::SignalEvent)
-    if engine.log_io === nothing
-        return event
-    end
     lock(engine.log_lock) do
         if engine.log_io !== nothing && isopen(engine.log_io)
             println(engine.log_io, JSON.json(_event_to_dict(event)))

@@ -33,7 +33,11 @@ docstring in `src/DendriteTrader.jl`.
 
 ```bash
 # Tests (CI: julia-actions/julia-buildpkg + julia-runtest)
-julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
+julia --threads=4 --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'
+
+# Focused exposure, concurrency, and log tests (temporary local fixtures only).
+# At least two Julia worker threads are required; CI uses four.
+julia --startup-file=no --threads=4 --project=. test/execution_concurrency.jl
 
 # Format check (ci.yml "JuliaFormatter" job). Non-mutating; uses a temp env, so Project.toml is untouched.
 # Exits 1 if any file needs formatting. (JuliaFormatter 2.x ignores `check=true`; don't use it.)
