@@ -7,8 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The observation-timing regression acknowledges sampling under a held state lock,
+  including a deliberately delayed contender, without wall-clock thresholds (RM-2114, #122).
+
+- Observation latency is sampled before waiting for engine state, so contention
+  does not inflate signal observation time (RM-2114, #122). Logging remains
+  synchronous; its blocking and shutdown/persistence semantics are documented.
+- `ExecutionEngine` serializes `execute_signal!` with `portfolio_risk`, `fill_rate`,
+  and `events` under a `state_lock`, so concurrent trades cannot jointly exceed
+  `max_portfolio_exposure` through stale checks (RM-2114, #101). `events` returns
+  a snapshot copy. Direct access to mutable engine fields is not concurrency-safe.
+- Event-log handle reads now take `log_lock`, including when logging is disabled
+  or closing concurrently. Threaded regressions force lock contention and verify
+  persisted records; CI runs them with four Julia threads (RM-2114, #122).
+- The synthetic ZMQ test uses an OS-assigned loopback port on Windows, where
+  the IPC transport is unavailable; config fixtures escape Windows log paths.
+
 ### Documentation
 
+- Render `portfolio_risk` in the execution reference so its concurrency links resolve (#122).
 - `CLAUDE.md`: deduplicate agent gotchas and re-verify commands at `4a57690` (RM-2194).
 
 ### Performance

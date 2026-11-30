@@ -792,138 +792,7 @@ include("spikes.jl")
         @test isempty(engine.positions)
     end
 
-    @testset "ExecutionEngine — portfolio exposure cap" begin
-        sig(ticker, price, side) = TradeSignal(
-            Dict(
-                "ticker" => ticker,
-                "side" => side,
-                "price" => price,
-                "quantity" => 1.0,
-                "confidence" => 0.90,
-                "timestamp_ns" => 0,
-            ),
-        )
-
-        # Kelly-sized units above max_position_size are now rejected rather than capped,
-        # so these cases pin the fill quantity with `position_units_override = 10.0`
-        # (notional = 10 × price) to keep the exposure arithmetic exact.
-        sig10(engine, ticker, price, side) = execute_signal!(
-            engine,
-            sig(ticker, price, side),
-            10_000.0;
-            position_units_override = 10.0,
-        )
-        engine = ExecutionEngine(max_position_size = 10.0, max_portfolio_exposure = 1_500.0)
-        dec_a = sig10(engine, "MARKET-A", 100.0, "BUY")
-        @test dec_a.executed
-        @test portfolio_risk(engine) ≈ 1_000.0
-
-        # Second asset: 10 × 50 = 500 → total 1_500, exactly at the cap: accepted.
-        dec_b = sig10(engine, "MARKET-B", 50.0, "BUY")
-        @test dec_b.executed
-        @test portfolio_risk(engine) ≈ 1_500.0
-
-        # A third asset would exceed the cap: rejected, positions unchanged.
-        dec_c = sig10(engine, "MARKET-C", 100.0, "BUY")
-        @test !dec_c.executed
-        @test occursin("portfolio exposure", dec_c.reason)
-        @test haskey(engine.positions, "MARKET-C") == false
-        @test portfolio_risk(engine) ≈ 1_500.0
-        @test engine.events[end].event_type == "portfolio_reject"
-
-        # Reducing an existing position never violates the cap.
-        dec_sell = sig10(engine, "MARKET-A", 100.0, "SELL")
-        @test dec_sell.executed
-        @test portfolio_risk(engine) ≈ 500.0
-
-        # A price rise on a held position is valued at its recorded price when
-        # projecting: 10 units @ 100 held, cap 3_500, buying 10 @ 200 projects
-        # 1_000 - 1_000 + 4_000 = 4_000 → rejected (the old position stays
-        # marked at 100 during projection, not revalued at 200).
-        rising = ExecutionEngine(max_position_size = 10.0, max_portfolio_exposure = 3_500.0)
-        @test sig10(rising, "MARKET-A", 100.0, "BUY").executed
-        dec_rise = sig10(rising, "MARKET-A", 200.0, "BUY")
-        @test !dec_rise.executed
-        @test occursin("portfolio exposure", dec_rise.reason)
-
-        # A falling price cannot free phantom headroom either: 10 units @ 100
-        # held, buying 10 @ 50 projects 1_000 - 1_000 + 1_000 = 1_000, which is
-        # accepted, and the book then marks everything at 50.
-        falling = ExecutionEngine(max_position_size = 10.0, max_portfolio_exposure = 1_200.0)
-        @test sig10(falling, "MARKET-A", 100.0, "BUY").executed
-        dec_fall = sig10(falling, "MARKET-A", 50.0, "BUY")
-        @test dec_fall.executed
-        @test portfolio_risk(falling) ≈ 1_000.0
-
-        # #111: a reduction at a risen price must not be rejected. Cap 1_500;
-        # buy 10 @ 100 (exposure 1_000); a sell of 3 @ 300 projects
-        # 1_000 - 1_000 + 7×300 = 2_100 > 1_500, but |position| falls 10 → 7 and
-        # the side does not flip, so the order is exempt and the book can sit
-        # above the cap — rejecting it would trap the position.
-        risen = ExecutionEngine(max_position_size = 10.0, max_portfolio_exposure = 1_500.0)
-        @test sig10(risen, "MARKET-A", 100.0, "BUY").executed
-        dec_reduce = execute_signal!(
-            risen,
-            sig("MARKET-A", 300.0, "SELL"),
-            10_000.0;
-            position_units_override = 3.0,
-        )
-        @test dec_reduce.executed
-        @test risen.positions["MARKET-A"] ≈ 7.0
-        @test portfolio_risk(risen) ≈ 2_100.0
-
-        # A sell past flat flips the side and is still checked: 10 long @ 100,
-        # sell 20 @ 300 leaves |-10| × 300 = 3_000 > 1_500 → portfolio_reject.
-        # max_position_size stays Inf so the 20-unit override reaches the cap.
-        flip = ExecutionEngine(max_portfolio_exposure = 1_500.0)
-        @test sig10(flip, "MARKET-A", 100.0, "BUY").executed
-        dec_flip = execute_signal!(
-            flip,
-            sig("MARKET-A", 300.0, "SELL"),
-            10_000.0;
-            position_units_override = 20.0,
-        )
-        @test !dec_flip.executed
-        @test occursin("portfolio exposure", dec_flip.reason)
-        @test flip.events[end].event_type == "portfolio_reject"
-        @test flip.positions["MARKET-A"] ≈ 10.0
-
-        # A flip that stays under the cap still executes: sell 12 @ 300 leaves
-        # |-2| × 300 = 600 ≤ 1_500 → executed, position -2 marked at 300.
-        dec_flip_ok = execute_signal!(
-            flip,
-            sig("MARKET-A", 300.0, "SELL"),
-            10_000.0;
-            position_units_override = 12.0,
-        )
-        @test dec_flip_ok.executed
-        @test flip.positions["MARKET-A"] ≈ -2.0
-        @test portfolio_risk(flip) ≈ 600.0
-
-        # Constructor rejects NaN and non-positive caps but allows Inf.
-        @test_throws ArgumentError ExecutionEngine(max_portfolio_exposure = NaN)
-        @test_throws ArgumentError ExecutionEngine(max_portfolio_exposure = -1.0)
-        @test ExecutionEngine(max_portfolio_exposure = Inf).max_portfolio_exposure == Inf
-
-        # Unlimited by default.
-        default_engine = ExecutionEngine()
-        for i in 1:5
-            @test sig10(default_engine, "MARKET-$i", 100.0, "BUY").executed
-        end
-        @test portfolio_risk(default_engine) ≈ 5_000.0
-
-        # Config-file support.
-        mktempdir() do dir
-            path = joinpath(dir, "engine.toml")
-            write(path, "max_portfolio_exposure = 2500\n")
-            cfg = load_config(path)
-            @test cfg.max_portfolio_exposure == 2_500.0
-
-            bad = joinpath(dir, "bad.toml")
-            write(bad, "max_portfolio_exposure = 0\n")
-            @test_throws ArgumentError load_config(bad)
-        end
-    end
+    include("execution_concurrency.jl")
 
     @testset "PriceCache" begin
         @testset "constructor with default TTL" begin
@@ -1716,10 +1585,15 @@ end
 end
 
 @testset "ZMQ topic filtering" begin
-    endpoint = "ipc:///tmp/dendrite-test-topic-$(getpid())-$(time_ns()).ipc"
+    # Windows ZeroMQ has no IPC transport. An OS-assigned loopback port keeps
+    # this synthetic publisher isolated from other tests and external services.
+    endpoint =
+        Sys.iswindows() ? "tcp://127.0.0.1:*" :
+        "ipc:///tmp/dendrite-test-topic-$(getpid())-$(time_ns()).ipc"
     ctx = ZMQ.Context()
     pub = ZMQ.Socket(ctx, ZMQ.PUB)
     ZMQ.bind(pub, endpoint)
+    endpoint = pub.last_endpoint
     sleep(0.1)
 
     engine = ExecutionEngine(confidence_threshold = Float32(0.50))
@@ -1991,14 +1865,14 @@ end
         confidence_threshold = 0.9
         max_position_size = 25
         payoff_ratio = 1.75
-        log_file = "$log_path"
+        log_file = $(JSON.json(log_path))
         truncate = true
         """
         yaml = """
         confidence_threshold: 0.9
         max_position_size: 25
         payoff_ratio: 1.75
-        log_file: $log_path
+        log_file: $(JSON.json(log_path))
         truncate: true
         """
         write(toml_path, toml)

@@ -29,6 +29,7 @@ DendriteTrader.start!
 DendriteTrader.stop!
 DendriteTrader.events
 DendriteTrader.fill_rate
+DendriteTrader.portfolio_risk
 DendriteTrader.load_config
 DendriteTrader.load_history
 DendriteTrader.close_log!
