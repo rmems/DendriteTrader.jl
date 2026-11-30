@@ -3,6 +3,18 @@
 using Test
 using DendriteTrader
 
+# Instrument only a test-owned copy: the real package's clock and methods stay intact.
+# Sampling publishes an atomic acknowledgement before execute_signal! takes state_lock.
+module ExecutionTimingFixture
+include(joinpath(@__DIR__, "..", "src", "DendriteTrader.jl"))
+const sampled = Threads.Atomic{Bool}(false)
+function DendriteTrader.latency_ns(signal::DendriteTrader.TradeSignal)::Int64
+    latency = DendriteTrader.latency_ns(signal, 1_750)
+    sampled[] = true
+    return latency
+end
+end
+
 # Use distinct worker threads and hold the lock until the contender has reached
 # the call. This also fails if the operation stops taking the required lock.
 function check_lock_contention(held_lock, contender, owner = () -> nothing)
@@ -201,21 +213,44 @@ end
     @test engine.executed_signals + engine.rejected_signals == engine.total_signals
     @test length(events(engine)) == engine.total_signals
 
-    # Sampling after state_lock would include the forced wait. Compare against
-    # the owner's timestamp immediately before release, without a speed limit.
-    timed = ExecutionEngine()
-    released_ns = Ref{Int64}(0)
-    signal = TradeSignal("TIMING", Buy, 100.0, 1.0, 0.9f0, 1_000)
-    decision = check_lock_contention(
-        timed.state_lock,
-        () -> execute_signal!(timed, signal; position_units_override = 1.0),
-        () -> released_ns[] = round(Int64, time() * 1_000_000_000),
-    )
-    @test decision.latency_ns < released_ns[] - signal.timestamp_ns
-    @test only(events(timed)).latency_ns == decision.latency_ns
-    replay = execute_signal!(timed, signal; observed_ns = 1_750, position_units_override = 1.0)
-    @test replay.latency_ns == 750
-    @test events(timed)[end].latency_ns == 750
+    # The owner releases state_lock only after the instrumented clock samples.
+    # The gated case deliberately prevents sampling until the owner is waiting;
+    # scheduling delays before execute_signal! cannot cause a false timing failure.
+    timing = ExecutionTimingFixture.DendriteTrader
+    for delayed in (false, true)
+        timed = timing.ExecutionEngine()
+        signal = timing.TradeSignal("TIMING", timing.Buy, 100.0, 1.0, 0.9f0, 1_000)
+        allow_sampling = Channel{Nothing}(1)
+        ExecutionTimingFixture.sampled[] = false
+        decision = check_lock_contention(
+            timed.state_lock,
+            () -> begin
+                delayed && take!(allow_sampling)
+                timing.execute_signal!(timed, signal; position_units_override = 1.0)
+            end,
+            () -> begin
+                if delayed
+                    @test !ExecutionTimingFixture.sampled[]
+                    put!(allow_sampling, nothing)
+                end
+                # A timeout fails the test but still releases the lock, so a
+                # regression that samples inside state_lock does not deadlock.
+                @test timedwait(() -> ExecutionTimingFixture.sampled[], 10.0) == :ok
+            end,
+        )
+        @test decision.latency_ns == 750
+        @test only(timing.events(timed)).latency_ns == decision.latency_ns
+        ExecutionTimingFixture.sampled[] = false
+        replay = timing.execute_signal!(
+            timed,
+            signal;
+            observed_ns = 1_900,
+            position_units_override = 1.0,
+        )
+        @test replay.latency_ns == 900
+        @test timing.events(timed)[end].latency_ns == 900
+        @test !ExecutionTimingFixture.sampled[]
+    end
 
     # Concurrent executors and readers (exposure, fill rate, event snapshot)
     # plus a log flush must not corrupt counters, positions, or the log.

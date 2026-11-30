@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The observation-timing regression acknowledges sampling under a held state lock,
+  including a deliberately delayed contender, without wall-clock thresholds (RM-2114, #122).
+
 - Observation latency is sampled before waiting for engine state, so contention
   does not inflate signal observation time (RM-2114, #122). Logging remains
   synchronous; its blocking and shutdown/persistence semantics are documented.
