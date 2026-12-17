@@ -154,28 +154,30 @@ Write the Task 6 artifact set under `dir` (created if needed): `manifest.json`,
 `normalization.json` and `summary.md`. Each file write is atomic (unique temp file
 then rename) and `manifest.json` — which records the SHA-256 of every other
 artifact under `"artifacts"` — is written last, so a manifest whose hashes match
-the files on disk marks a complete set. Returns the written paths.
+the files on disk marks a complete set. Returns the written paths. If a process
+is killed during publication, verify that its PID is no longer active before
+removing the leftover `.dendritetrader-write-lock` file and retrying.
 """
 function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
     output = realpath(dir)
     lock_path = joinpath(output, ".dendritetrader-write-lock")
-    return mkpidlock(lock_path; wait = false, stale_age = 120) do
-        _publish_artifacts(result, dir, output)
-    end
-end
-
-function _publish_artifacts(result, dir, output)
     input = realpath(result.config.session_path)
-    for name in ARTIFACT_FILES
+    for name in (ARTIFACT_FILES..., basename(lock_path))
         destination = joinpath(output, name)
-        # Resolve directory and file aliases before publishing any payload.
         candidate = ispath(destination) ? realpath(destination) : destination
         same_path = Sys.iswindows() ? lowercase(candidate) == lowercase(input) : candidate == input
         aliases_input = ispath(destination) && Base.Filesystem.samefile(input, destination)
         (same_path || aliases_input) &&
             throw(ArgumentError("artifact destination overlaps replay input: $(destination)"))
     end
+    # Avoid racing a concurrent publisher during automatic stale-lock removal.
+    return mkpidlock(lock_path; wait = false) do
+        _publish_artifacts(result, dir)
+    end
+end
+
+function _publish_artifacts(result, dir)
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",

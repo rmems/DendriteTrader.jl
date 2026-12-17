@@ -588,6 +588,8 @@ end
         manifest = joinpath(dir, "Custom.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
         @test provenance(project) == (Dict("Example" => "1.2.3"), bytes2hex(sha256(read(manifest))))
+        write(manifest, "[[Example]]\nversion = \"2.0.0\"\n")
+        @test provenance(project) == (Dict("Example" => "2.0.0"), bytes2hex(sha256(read(manifest))))
     end
 end
 

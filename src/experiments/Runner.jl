@@ -118,7 +118,8 @@ function _dependency_provenance(project = Base.active_project())
         parsed = TOML.parse(String(bytes))
         Dict{String, Any}(
             name => get(first(entries), "version", nothing) for
-            (name, entries) in get(parsed, "deps", Dict{String, Any}())
+            (name, entries) in get(parsed, "deps", parsed) if
+            entries isa AbstractVector && !isempty(entries)
         )
     catch
         nothing
@@ -371,6 +372,21 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             end
             previous_complete_sequence = ctx.info_sequence
         end
+        policy_context = if features !== ctx.features
+            DecisionContext(
+                ctx.decision_ts_ns,
+                ctx.info_sequence,
+                ctx.info_exchange_ts_ns,
+                ctx.event,
+                ctx.snapshot,
+                features,
+                ctx.reported_inventory_lots,
+                ctx.reported_cash_subunits,
+                ctx.open_orders,
+            )
+        else
+            ctx
+        end
         forecast =
             if config.policy == :forecast && features !== nothing && ctx.info_sequence > train_hi
                 only(predict!(model, FeatureFrame(FeatureRow[features]), horizon))
@@ -380,12 +396,13 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         sig = if forecast !== nothing
             _forecast_dict(forecast, String(config.model))
         elseif config.policy == :external && signal !== nothing
-            external_signal(ctx)
+            external_signal(policy_context)
         else
             nothing
         end
         intents =
-            ctx.info_sequence in eval_set ? _normalize_intents(decide_fn(ctx, forecast)) :
+            ctx.info_sequence in eval_set ?
+            _normalize_intents(decide_fn(policy_context, forecast)) :
             Union{OrderIntent, CancelIntent}[]
         push!(
             calls,

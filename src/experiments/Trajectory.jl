@@ -171,16 +171,21 @@ struct _OutcomeView
     suffix_window_drawdown::Vector{Int64}
     suffix_equity_count::Vector{Int64}
     close_after::Vector{Union{Nothing, Int}}
+    venue_indices::Vector{Int}
     fills_by_decision::Dict{Int64, Vector{Tuple{Fill, Int64}}}
     orders_by_decision::Dict{Int64, Vector{PaperOrder}}
     realized_by_fill::Dict{String, Int64}
 end
 
 function _outcome_view(ledger, fills, orders, realized_by_fill)
+    venue_indices = Int[]
     venue_step = Dict{Int64, Int64}()
     activation_step = Dict{Int64, Int64}()
     for (index, point) in enumerate(ledger)
-        point.kind == :venue_event && (venue_step[point.ref] = index)
+        if point.kind == :venue_event
+            venue_step[point.ref] = index
+            push!(venue_indices, index)
+        end
         point.kind == :activation && (activation_step[point.ref] = index)
     end
     fills_by_decision = Dict{Int64, Vector{Tuple{Fill, Int64}}}()
@@ -243,6 +248,7 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
         suffix_dd,
         suffix_count,
         close_after,
+        venue_indices,
         fills_by_decision,
         orders_by_decision,
         realized_by_fill,
@@ -260,13 +266,9 @@ _decision_orders(view::_OutcomeView, decision_id) =
 function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decision_step::Int)
     ledger = view.ledger
     if spec.kind == :events
-        seen = 0
-        for index in (decision_step + 1):length(ledger)
-            ledger[index].kind == :venue_event || continue
-            seen += 1
-            seen == spec.n && return index
-        end
-        return nothing
+        seen = searchsortedlast(view.venue_indices, decision_step)
+        spec.n <= length(view.venue_indices) - seen || return nothing
+        return view.venue_indices[seen + spec.n]
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
         cutoff > last(ledger).ts_ns && return nothing
