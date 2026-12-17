@@ -301,7 +301,7 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
         return view.venue_indices[seen + spec.n]
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
-        cutoff > last(ledger).ts_ns && return nothing
+        cutoff > ledger[last(view.venue_indices)].ts_ns && return nothing
         lo, hi = decision_step + 1, length(ledger)
         while lo < hi
             mid = lo + (hi - lo) ÷ 2
@@ -427,6 +427,16 @@ function _horizon_outcome(
             "decision turnover lots",
         ),
         "decision_fills" => length(window_fills),
+        "fills" => [
+            Dict(
+                "fill_id" => f.fill_id,
+                "order_id" => f.order_id,
+                "exchange_ts_ns" => f.exchange_ts_ns,
+                "price_ticks" => f.price_ticks,
+                "qty_lots" => f.qty_lots,
+                "fee_subunits" => f.fee_subunits,
+            ) for f in window_fills
+        ],
         "max_drawdown_subunits" => max_dd,
         "max_adverse_excursion_subunits" => mae,
         "max_favorable_excursion_subunits" => mfe,

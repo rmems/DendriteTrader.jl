@@ -400,7 +400,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         sig = if forecast !== nothing
             _forecast_dict(forecast, String(config.model))
         elseif config.policy == :external && signal !== nothing
-            external_signal(policy_context)
+            external_signal(deepcopy(policy_context))
         else
             nothing
         end
@@ -451,7 +451,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     )
     segment_ends = Dict{Int64, Int}()
     final_venue_time = events[last(split.test)].exchange_ts_ns
-    segment_end = findlast(point -> point.ts_ns <= final_venue_time, result.ledger)::Int
+    segment_end =
+        last(split.test) == n ? length(result.ledger) :
+        findlast(point -> point.ts_ns <= final_venue_time, result.ledger)::Int
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
             segment_end = venue_steps[events[i + 1].sequence] - 1
@@ -606,6 +608,7 @@ function _forecast_metrics(config, snapshots, phase, calls)
         allow_sequence_gaps = config.allow_sequence_gaps,
     )
     phases = Dict(snapshots[i].sequence => phase[i] for i in eachindex(snapshots))
+    target_times = Dict(snapshot.sequence => snapshot.exchange_ts_ns for snapshot in snapshots)
     targets = Dict(label.anchor_sequence => label for label in labels)
     classes = ("down", "flat", "up")
     results = Dict{String, Any}()
@@ -620,6 +623,7 @@ function _forecast_metrics(config, snapshots, phase, calls)
             current_phase = get(phases, call.info_sequence, :unused)
             current_phase == selected_phase || continue
             get(phases, label.target_sequence, :unused) == current_phase || continue
+            target_times[label.target_sequence] > call.decision_ts_ns || continue
             actual = Int(label.label) + 2
             probabilities = [call.signal["probabilities"][key] for key in classes]
             predicted = argmax(probabilities)
