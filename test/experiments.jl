@@ -365,7 +365,8 @@ end
         result = run_experiment(load_experiment_config(_exp_config(dir)))
         manifest = result.manifest
         evaluation = result.metrics["forecast_evaluation"]["test"]
-        @test evaluation["count"] > 0
+        @test evaluation["count"] == 4
+        @test result.metrics["forecast_evaluation"]["validation"]["count"] == 2
         @test sum(sum, evaluation["confusion_matrix"]) == evaluation["count"]
         @test 0 <= evaluation["multiclass_brier"] <= 2
         @test manifest["schema"] == "dendritetrader.experiment_manifest.v1"
@@ -668,5 +669,15 @@ end
         @test run1.run_id != run2.run_id
         @test run1.manifest["policy"]["signal_sources"] ==
               [Dict("producer" => "test", "checkpoint" => "v1")]
+    end
+end
+
+@testset "forecast labels stop at the test boundary" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        result = run_experiment(load_experiment_config(_exp_config(dir; splits)))
+        evaluation = result.metrics["forecast_evaluation"]["test"]
+        @test evaluation["count"] == 2
+        @test sum(sum, evaluation["confusion_matrix"]) == 2
     end
 end
