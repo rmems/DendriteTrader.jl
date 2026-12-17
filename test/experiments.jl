@@ -633,6 +633,11 @@ end
         @test_throws ArgumentError write_artifacts(run, dir)
         @test read(input) == input_bytes
         @test !isfile(joinpath(dir, "metrics.json"))
+        alias_dir = mkdir(joinpath(dir, "alias"))
+        hardlink(input, joinpath(alias_dir, "trajectory.jsonl"))
+        @test_throws ArgumentError write_artifacts(run, alias_dir)
+        @test readdir(alias_dir) == ["trajectory.jsonl"]
+        @test read(input) == input_bytes
         @test run1.simulation.result_hash == run2.simulation.result_hash
         @test run1.run_id != run2.run_id
         @test run1.manifest["policy"]["signal_sources"] ==

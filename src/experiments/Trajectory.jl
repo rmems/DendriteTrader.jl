@@ -145,9 +145,11 @@ function _decision_status(call::TrajectoryCall, records, fills, orders)
     intents == "none" && return "none"
     intents == "cancel" && return any(r -> r.accepted, records) ? "cancel_request" : "rejected"
     isempty(fills) || return "executed"
-    submits = [r for r in records if r.action == :submit]
-    !isempty(submits) && all(r -> !r.accepted, submits) && return "rejected"
-    !isempty(orders) && all(_venue_rejected, orders) && return "rejected_at_activation"
+    any(r -> r.accepted, records) || return "rejected"
+    accepted_cancel = any(r -> r.action == :cancel && r.accepted, records)
+    if !accepted_cancel && !isempty(orders) && all(_venue_rejected, orders)
+        return "rejected_at_activation"
+    end
     return "no_fill"
 end
 
@@ -469,10 +471,7 @@ function _prediction_row(call, phase, records, run_id)
     )
 end
 
-function _snn_decision_target(call, records)
-    if !isempty(call.intents) && !any(r -> r.accepted, records)
-        return "rejected"
-    end
+function _snn_decision_target(call)
     submits = [i for i in call.intents if i isa OrderIntent]
     isempty(submits) && return any(i -> i isa CancelIntent, call.intents) ? "cancel" : "hold"
     any(i -> i isa CancelIntent, call.intents) && return "mixed"
@@ -494,7 +493,10 @@ function _snn_row(
     phase_end,
     normalization_available,
 )
-    target = evaluated ? _snn_decision_target(call, records) : nothing
+    target = evaluated ? _snn_decision_target(call) : nothing
+    orders = _decision_orders(view, call.decision_id)
+    fills = _decision_fills(view, call.decision_id)
+    status = _decision_status(call, records, fills, orders)
     raw_features = call.features === nothing ? nothing : _feature_vector(call.features)
     features = nothing
     if call.features !== nothing && normalizer.fitted && normalization_available
@@ -503,7 +505,7 @@ function _snn_row(
         features = _feature_vector(only(frame))
     end
     outcomes = Dict{String, Any}()
-    if evaluated && target != "rejected"
+    if evaluated && status != "rejected" && status != "rejected_at_activation"
         for spec in horizons
             outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
             if outcome["end_reason"] == "horizon_reached" && outcome["end_step"] <= phase_end

@@ -422,7 +422,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     segment_end = length(result.ledger)
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
-            segment_end = venue_steps[events[i].sequence]
+            segment_end = venue_steps[events[i + 1].sequence] - 1
         end
         segment_ends[events[i].sequence] = segment_end
     end

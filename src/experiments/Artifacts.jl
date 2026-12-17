@@ -165,7 +165,8 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
         # Resolve directory and file aliases before publishing any payload.
         candidate = ispath(destination) ? realpath(destination) : destination
         same_path = Sys.iswindows() ? lowercase(candidate) == lowercase(input) : candidate == input
-        same_path &&
+        aliases_input = ispath(destination) && Base.Filesystem.samefile(input, destination)
+        (same_path || aliases_input) &&
             throw(ArgumentError("artifact destination overlaps replay input: $(destination)"))
     end
     written = Dict{String, String}()
