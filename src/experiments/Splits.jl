@@ -1,5 +1,15 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# Validate once per walk-forward run, even when it produces many folds.
+struct _SplitSequences{V <: AbstractVector{<:Integer}}
+    rows::V
+    function _SplitSequences(rows::V) where {V <: AbstractVector{<:Integer}}
+        Base.require_one_based_indexing(rows)
+        issorted(rows) || throw(ArgumentError("row_sequences must be non-decreasing"))
+        return new{V}(rows)
+    end
+end
+
 """One expanding-window train/validation/test split with explicit embargo gaps."""
 struct ChronologicalSplit
     train::UnitRange{Int}
@@ -11,8 +21,8 @@ struct ChronologicalSplit
         train::UnitRange{Int},
         validation::UnitRange{Int},
         test::UnitRange{Int},
-        embargo::Int;
-        row_sequences::Union{Nothing, AbstractVector{<:Integer}} = nothing,
+        embargo::Int,
+        sequences::Union{Nothing, _SplitSequences} = nothing,
     )
         embargo >= 0 || throw(ArgumentError("embargo must be non-negative"))
         !isempty(train) && !isempty(validation) && !isempty(test) ||
@@ -24,12 +34,15 @@ struct ChronologicalSplit
             throw(ArgumentError("train range must precede validation range"))
         last(validation) < first(test) ||
             throw(ArgumentError("validation range must precede test range"))
-        if row_sequences === nothing
+        if sequences === nothing
             _split_gap(first(validation), last(train)) == embargo ||
                 throw(ArgumentError("train/validation embargo does not match"))
             _split_gap(first(test), last(validation)) == embargo ||
                 throw(ArgumentError("validation/test embargo does not match"))
         else
+            row_sequences = sequences.rows
+            last(test) <= length(row_sequences) ||
+                throw(ArgumentError("split exceeds row_sequences"))
             for (left, right) in ((train, validation), (validation, test))
                 stop = _split_index(row_sequences[last(left)], "row sequence")
                 start = _split_index(row_sequences[first(right)], "row sequence")
@@ -145,10 +158,12 @@ row whose sequence is at least `s + embargo + 1`. Use this when several rows sha
 one event (per-level or merged trade/book rows) so a horizon declared in events is
 not under-covered. `ChronologicalSplit.embargo` still stores the requested embargo
 (in the units of that call); the row gap can be larger for repeated sequences or smaller
-for skipped sequences. Match the sequence units to the label horizon. For example,
+for skipped sequences. Match the units to both label horizons and feature lookbacks. For example,
 `label_event_horizon` counts observed snapshots even when the feed has gaps.
 For those labels, pass each row's position in the original snapshot stream
-instead of a gapped exchange identifier.
+instead of a gapped exchange identifier. If a feature looks back over retained rows,
+a jump in snapshot positions does not clear its history. Use a row embargo for
+row-based horizons or choose a conservative bound covering both dependencies.
 """
 function walk_forward_splits(
     n::Integer;
@@ -175,12 +190,7 @@ function walk_forward_splits(
     sequences = nothing
     if row_sequences !== nothing
         length(row_sequences) == n_int || throw(ArgumentError("row_sequences length must equal n"))
-        Base.require_one_based_indexing(row_sequences)
-        for index in 2:n_int
-            row_sequences[index] < row_sequences[index - 1] &&
-                throw(ArgumentError("row_sequences must be non-decreasing"))
-        end
-        sequences = row_sequences
+        sequences = _SplitSequences(row_sequences)
     end
 
     splits = ChronologicalSplit[]
@@ -194,12 +204,16 @@ function walk_forward_splits(
         else
             train_end < n_int || break
             validation_start =
-                _first_row_after_sequence_embargo(sequences, train_end, embargo_int, n_int)
+                _first_row_after_sequence_embargo(sequences.rows, train_end, embargo_int, n_int)
             validation_start === nothing && break
             validation_end = _split_boundary(validation_start, validation_size_int - 1)
             validation_end <= n_int || break
-            test_start =
-                _first_row_after_sequence_embargo(sequences, validation_end, embargo_int, n_int)
+            test_start = _first_row_after_sequence_embargo(
+                sequences.rows,
+                validation_end,
+                embargo_int,
+                n_int,
+            )
             test_start === nothing && break
             test_end = _split_boundary(test_start, test_size_int - 1)
         end
@@ -213,8 +227,8 @@ function walk_forward_splits(
                 1:train_end,
                 validation_start:validation_end,
                 test_start:test_end,
-                embargo_int;
-                row_sequences = sequences,
+                embargo_int,
+                sequences,
             ),
         )
         train_end = test_end

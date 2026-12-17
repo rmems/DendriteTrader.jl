@@ -218,6 +218,12 @@ end
     @test all(split -> split.embargo == 2, folds)
     @test_throws ArgumentError ChronologicalSplit(1:2, 3:3, 7:7, 2)
     @test_throws ArgumentError ChronologicalSplit(1:2, 6:6, 9:9, 2)
+    @test_throws ArgumentError walk_forward_splits(
+        4;
+        train_size = 2,
+        row_sequences = [4, 1, 4, 7],
+        options...,
+    )
     for size in (9, 10)
         @test_throws ArgumentError walk_forward_splits(
             9;
