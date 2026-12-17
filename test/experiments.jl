@@ -339,9 +339,9 @@ end
         train_hi = events[last(result.split.train)].sequence
         @test result.model !== nothing
         @test result.model.fitted
-        @test result.model.fitted_through_sequence <= train_hi
+        @test result.model.fitted_through_sequence == train_hi
         @test result.normalizer.fitted
-        @test result.normalizer.fitted_through_sequence <= train_hi
+        @test result.normalizer.fitted_through_sequence == train_hi
         # Split phases: indices 1:10 train, 11:12 embargo, 13:16 validation,
         # 17:18 embargo, 19:24 test.
         @test result.phase[1:10] == fill(:train, 10)
@@ -391,6 +391,14 @@ end
             @test isfile(joinpath(outdir, name))
         end
         written = JSON.parsefile(joinpath(outdir, "manifest.json"))
+        @test Set(keys(written["artifacts"])) == Set([
+            "metrics.json",
+            "predictions.jsonl",
+            "trajectory.jsonl",
+            "snn_trajectory.jsonl",
+            "normalization.json",
+            "summary.md",
+        ])
         for (name, hash) in written["artifacts"]
             @test bytes2hex(sha256(read(joinpath(outdir, name)))) == hash
         end
@@ -476,15 +484,18 @@ end
             decide = ctx -> begin
                 push!(calls, ctx.info_sequence)
                 first_intent = first(first(ctx.snapshot.asks))
+                empty!(ctx.snapshot.asks)
                 OrderIntent(Buy, 1, first_intent; time_in_force = :ioc, tag = "t")
             end,
-            signal = ctx -> Dict("probe" => ctx.info_sequence),
+            signal = ctx -> Dict("probe" => ctx.info_sequence, "scores" => (0.2, 0.8)),
         )
         @test calls == [19, 20, 21, 22, 23, 24]
         for row in result.trajectories
             if row["phase"] == "test"
                 @test row["decision"]["action"] == "submit"
                 @test row["signal"]["probe"] == row["info_sequence"]
+                @test row["signal"]["scores"] == [0.2, 0.8]
+                @test row["market"]["best_ask_ticks"] !== nothing
             else
                 @test row["decision"]["action"] == "none"
             end
@@ -498,7 +509,7 @@ end
 @testset "outcome labeling edge cases" begin
     # A close horizon must wait for an entry: from flat, a decision's order
     # activates and fills later, so zero inventory before the fill is not a close.
-    lp(step, inventory) = LedgerPoint(
+    lp(step, inventory; equity = nothing) = LedgerPoint(
         Int64(step),
         Int64(step * 10),
         :venue_event,
@@ -511,20 +522,40 @@ end
         nothing,
         :missing,
         nothing,
-        nothing,
+        equity,
         Int64(0),
         Int64(0),
         0,
     )
+    ex = DendriteTrader.Experiments
+    outcome_view(points) = ex._outcome_view(points, Fill[], PaperOrder[], Dict{String, Int64}())
     close_spec = OutcomeHorizonSpec("close", :close; n = nothing, ns = nothing)
     ledger = [lp(1, 0), lp(2, 0), lp(3, 2), lp(4, 0)]
-    @test DendriteTrader.Experiments._horizon_end_step(ledger, close_spec, 1) == 4
+    @test DendriteTrader.Experiments._horizon_end_step(outcome_view(ledger), close_spec, 1) == 4
     # Already holding at the decision: the next flat step is the close.
     ledger_holding = [lp(1, 2), lp(2, 0), lp(3, 1), lp(4, 0)]
-    @test DendriteTrader.Experiments._horizon_end_step(ledger_holding, close_spec, 1) == 2
+    @test DendriteTrader.Experiments._horizon_end_step(
+        outcome_view(ledger_holding),
+        close_spec,
+        1,
+    ) == 2
     # Never leaves flat: falls back to session end.
     ledger_flat = [lp(1, 0), lp(2, 0)]
-    @test DendriteTrader.Experiments._horizon_end_step(ledger_flat, close_spec, 1) === nothing
+    @test DendriteTrader.Experiments._horizon_end_step(outcome_view(ledger_flat), close_spec, 1) ===
+          nothing
+
+    @test_throws ArgumentError OutcomeHorizonSpec("events", :events; n = 0)
+    @test_throws ArgumentError OutcomeHorizonSpec("wall", :wall_ns)
+    @test_throws ArgumentError OutcomeHorizonSpec("unknown", :unknown)
+    @test_throws ArgumentError OutcomeHorizonSpec("close", :close; ns = 1)
+    far_wall = OutcomeHorizonSpec("far", :wall_ns; ns = typemax(Int64))
+    short_wall = OutcomeHorizonSpec("short", :wall_ns; ns = 11)
+    @test ex._horizon_end_step(outcome_view(ledger), far_wall, 1) === nothing
+    @test ex._horizon_end_step(outcome_view(ledger), short_wall, 1) == 3
+
+    equity = outcome_view([lp(i, 0; equity = e) for (i, e) in enumerate([250, 120, 100, 140, 90])])
+    @test ex._window_extremes(equity, 2, 4) == (100, 140, 20, 3)
+    @test ex._window_extremes(equity, 2, 5) == (90, 140, 50, 4)
 
     # Split sizes that do not cover the session leave an "unused" tail rather
     # than mislabeled embargo events.
@@ -537,4 +568,15 @@ end
     @test phase[17:18] == fill(:embargo, 2)
     @test phase[19:24] == fill(:test, 6)
     @test phase[25:26] == fill(:unused, 2)
+end
+
+@testset "dependency manifest provenance" begin
+    mktempdir() do dir
+        project = joinpath(dir, "Project.toml")
+        provenance = DendriteTrader.Experiments._dependency_provenance
+        @test provenance(project) == (nothing, nothing)
+        manifest = joinpath(dir, "Manifest.toml")
+        write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
+        @test provenance(project) == (Dict("Example" => "1.2.3"), bytes2hex(sha256(read(manifest))))
+    end
 end

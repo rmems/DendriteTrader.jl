@@ -15,6 +15,22 @@ struct OutcomeHorizonSpec
     kind::Symbol
     n::Union{Nothing, Int64}
     ns::Union{Nothing, Int64}
+
+    function OutcomeHorizonSpec(name::AbstractString, kind::Symbol, n, ns)
+        if kind == :events
+            n isa Integer && !(n isa Bool) && 0 < n <= typemax(Int64) && ns === nothing ||
+                throw(ArgumentError("events horizon requires a positive Int64 n and no ns"))
+        elseif kind == :wall_ns
+            ns isa Integer && !(ns isa Bool) && 0 < ns <= typemax(Int64) && n === nothing ||
+                throw(ArgumentError("wall_ns horizon requires a positive Int64 ns and no n"))
+        elseif kind in (:close, :session_end)
+            n === nothing && ns === nothing ||
+                throw(ArgumentError("$(kind) horizon does not accept n or ns"))
+        else
+            throw(ArgumentError("unknown horizon kind $(kind)"))
+        end
+        return new(name, kind, n, ns)
+    end
 end
 
 OutcomeHorizonSpec(name::AbstractString, kind::Symbol; n = nothing, ns = nothing) =

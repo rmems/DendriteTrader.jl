@@ -99,21 +99,25 @@ end
 
 function _git(args...)
     try
-        cmd = Cmd(["git", "-C", dirname(@__DIR__), args...])
+        cmd = Cmd(["git", "-C", dirname(dirname(@__DIR__)), args...])
         return strip(read(cmd, String))
     catch
         return nothing
     end
 end
 
-# Dependency pins come from the package's own Manifest.toml when present (it is
-# gitignored, so a repo without one reports `nothing` rather than failing).
-function _dependency_provenance()
-    manifest_path = joinpath(dirname(@__DIR__), "Manifest.toml")
+# Hash and parse the same manifest bytes from the active experiment project.
+function _dependency_provenance(project = Base.active_project())
+    project === nothing && return (nothing, nothing)
+    dir = dirname(project)
+    prefix = basename(project) == "JuliaProject.toml" ? "JuliaManifest" : "Manifest"
+    versioned = joinpath(dir, "$(prefix)-v$(VERSION.major).$(VERSION.minor).toml")
+    manifest_path = isfile(versioned) ? versioned : joinpath(dir, "$(prefix).toml")
     isfile(manifest_path) || return (nothing, nothing)
-    manifest_sha = bytes2hex(sha256(read(manifest_path)))
+    bytes = read(manifest_path)
+    manifest_sha = bytes2hex(sha256(bytes))
     deps = try
-        parsed = TOML.parsefile(manifest_path)
+        parsed = TOML.parse(String(bytes))
         Dict{String, Any}(
             name => get(first(entries), "version", nothing) for
             (name, entries) in get(parsed, "deps", Dict{String, Any}())
@@ -123,6 +127,22 @@ function _dependency_provenance()
     end
     return (deps, manifest_sha)
 end
+
+# Copy JSON-like callback data so subsequent callback calls cannot change past rows.
+function _signal_payload(dict::AbstractDict)
+    result = Dict{String, Any}()
+    for (key, value) in dict
+        key isa Union{AbstractString, Symbol} ||
+            throw(ArgumentError("signal object keys must be strings or symbols"))
+        name = String(key)
+        haskey(result, name) && throw(ArgumentError("duplicate signal key $(name)"))
+        result[name] = _signal_payload(value)
+    end
+    return result
+end
+_signal_payload(values::Union{AbstractVector, Tuple}) = [_signal_payload(value) for value in values]
+_signal_payload(value::Union{Nothing, Bool, Integer, AbstractString, Symbol, AbstractFloat}) = value
+_signal_payload(value) = throw(ArgumentError("unsupported signal value type $(typeof(value))"))
 
 function _code_provenance()
     commit = _git("rev-parse", "HEAD")
@@ -212,7 +232,9 @@ boundary. Consumers building train-only sets must honor each row's `phase` tag
 (and ignore `:unused` rows past the test split).
 
 `policy.name = "external"` requires `decide`; `signal` is an optional callable
-`ctx -> Union{Nothing, AbstractDict}` recorded next to every call. Built-in
+`ctx -> Union{Nothing, AbstractDict}` recorded next to every call. Nested dictionaries use string or symbol keys.
+Vectors and tuples become arrays. Scalar values can be strings, symbols, booleans,
+integers, floats, or `nothing`. Built-in
 policies do not accept `decide`/`signal`.
 """
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
@@ -287,32 +309,18 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         throw(ArgumentError("unknown policy $(config.policy)"))
     end
 
-    signal_fn = if config.policy == :forecast
-        ctx -> begin
-            ctx.features === nothing && return nothing
-            forecast = only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
-            return _forecast_dict(forecast, String(config.model))
-        end
-    elseif config.policy == :external && signal !== nothing
-        ctx -> begin
-            value = signal(ctx)
-            value === nothing && return nothing
-            value isa AbstractDict || throw(
-                ArgumentError(
-                    "`signal` must return nothing or an AbstractDict, got $(typeof(value))",
-                ),
-            )
-            return deepcopy(Dict{String, Any}(String(k) => v for (k, v) in value))
-        end
-    else
-        ctx -> nothing
+    function external_signal(ctx)
+        value = signal(ctx)
+        value === nothing && return nothing
+        value isa AbstractDict ||
+            throw(ArgumentError("`signal` must return nothing or an AbstractDict"))
+        return _signal_payload(value)
     end
 
     decide_fn = if config.policy == :forecast
-        ctx -> begin
-            ctx.features === nothing && return nothing
+        (ctx, forecast) -> begin
+            forecast === nothing && return nothing
             isempty(ctx.open_orders) || return nothing
-            forecast = only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
             p_down, _, p_up = forecast.probabilities
             inventory = ctx.reported_inventory_lots
             if p_up >= config.threshold &&
@@ -336,16 +344,28 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             return nothing
         end
     elseif config.policy == :external
-        ctx -> decide(ctx)
+        (ctx, _) -> decide(ctx)
     else
-        ctx -> nothing
+        (ctx, _) -> nothing
     end
 
     calls = TrajectoryCall[]
     function wrapped(ctx::DecisionContext)
-        sig = signal_fn(ctx)
+        snapshot = config.policy == :external ? deepcopy(ctx.snapshot) : ctx.snapshot
+        forecast = if config.policy == :forecast && ctx.features !== nothing
+            only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
+        else
+            nothing
+        end
+        sig = if forecast !== nothing
+            _forecast_dict(forecast, String(config.model))
+        elseif config.policy == :external && signal !== nothing
+            external_signal(ctx)
+        else
+            nothing
+        end
         intents =
-            ctx.info_sequence in eval_set ? _normalize_intents(decide_fn(ctx)) :
+            ctx.info_sequence in eval_set ? _normalize_intents(decide_fn(ctx, forecast)) :
             Union{OrderIntent, CancelIntent}[]
         push!(
             calls,
@@ -355,7 +375,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 ctx.info_sequence,
                 ctx.info_exchange_ts_ns,
                 ctx.event,
-                ctx.snapshot,
+                snapshot,
                 ctx.features,
                 ctx.reported_inventory_lots,
                 ctx.reported_cash_subunits,

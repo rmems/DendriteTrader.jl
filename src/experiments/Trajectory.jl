@@ -168,6 +168,7 @@ struct _OutcomeView
     suffix_max_equity::Vector{Int64}
     suffix_window_drawdown::Vector{Int64}
     suffix_equity_count::Vector{Int64}
+    close_after::Vector{Union{Nothing, Int}}
     fills_by_decision::Dict{Int64, Vector{Tuple{Fill, Int64}}}
     orders_by_decision::Dict{Int64, Vector{PaperOrder}}
     realized_by_fill::Dict{String, Int64}
@@ -203,9 +204,19 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
     suffix_max = Vector{Int64}(undef, n)
     suffix_dd = Vector{Int64}(undef, n)
     suffix_count = Vector{Int64}(undef, n)
+    close_after = Vector{Union{Nothing, Int}}(undef, n)
+    next_flat = nothing
+    next_open_close = nothing
     min_equity, max_equity = typemax(Int64), typemin(Int64)
     window_dd, count, min_after = Int64(0), Int64(0), typemax(Int64)
     for index in n:-1:1
+        if ledger[index].inventory_lots == 0
+            close_after[index] = next_open_close
+            next_flat = index
+        else
+            close_after[index] = next_flat
+            next_open_close = next_flat
+        end
         equity = ledger[index].equity_subunits
         # Pairs introduced at this index give drawdown e_index - min_{j>index} e_j;
         # combined with the suffix below it this is the max drawdown inside [index, n].
@@ -229,6 +240,7 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
         suffix_max,
         suffix_dd,
         suffix_count,
+        close_after,
         fills_by_decision,
         orders_by_decision,
         realized_by_fill,
@@ -243,7 +255,8 @@ _decision_orders(view::_OutcomeView, decision_id) =
 
 # Steps strictly after the decision step at which the horizon resolves; `nothing`
 # when the run ends first (recorded as a session-end fallback, never extrapolated).
-function _horizon_end_step(ledger, spec::OutcomeHorizonSpec, decision_step::Int)
+function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decision_step::Int)
+    ledger = view.ledger
     if spec.kind == :events
         seen = 0
         for index in (decision_step + 1):length(ledger)
@@ -253,25 +266,13 @@ function _horizon_end_step(ledger, spec::OutcomeHorizonSpec, decision_step::Int)
         end
         return nothing
     elseif spec.kind == :wall_ns
-        cutoff = Base.Checked.checked_add(ledger[decision_step].ts_ns, spec.ns)
+        cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
         for index in (decision_step + 1):length(ledger)
             ledger[index].ts_ns >= cutoff && return index
         end
         return nothing
     elseif spec.kind == :close
-        # "Close" means a position was opened and then flattened. A decision from
-        # flat stays at zero inventory until its order activates and fills, so the
-        # first scan for zero must wait until inventory has left flat.
-        opened = ledger[decision_step].inventory_lots != 0
-        for index in (decision_step + 1):length(ledger)
-            inventory = ledger[index].inventory_lots
-            if opened
-                inventory == 0 && return index
-            elseif inventory != 0
-                opened = true
-            end
-        end
-        return nothing
+        return view.close_after[decision_step]
     else
         return length(ledger)
     end
@@ -312,7 +313,7 @@ function _horizon_outcome(
     decision_id::Int64,
 )
     ledger = view.ledger
-    resolved = _horizon_end_step(ledger, spec, decision_step)
+    resolved = _horizon_end_step(view, spec, decision_step)
     fallback = resolved === nothing
     end_index = something(resolved, length(ledger))
     start = ledger[decision_step]
