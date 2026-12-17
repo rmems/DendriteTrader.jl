@@ -612,38 +612,42 @@ function _forecast_metrics(config, snapshots, phase, calls)
     phases = Dict(snapshots[i].sequence => phase[i] for i in eachindex(snapshots))
     targets = Dict(label.anchor_sequence => label for label in labels)
     classes = ("down", "flat", "up")
-    confusion = zeros(Int, 3, 3)
-    brier = 0.0
-    count = 0
-    for call in calls
-        call.signal === nothing && continue
-        label = get(targets, call.info_sequence, nothing)
-        label === nothing && continue
-        current_phase = get(phases, call.info_sequence, :unused)
-        current_phase in (:validation, :test) || continue
-        get(phases, label.target_sequence, :unused) == current_phase || continue
-        actual = Int(label.label) + 2
-        probabilities = [call.signal["probabilities"][key] for key in classes]
-        predicted = argmax(probabilities)
-        confusion[actual, predicted] += 1
-        brier += sum((probabilities[i] - (i == actual))^2 for i in 1:3)
-        count += 1
+    results = Dict{String, Any}()
+    for selected_phase in (:validation, :test)
+        confusion = zeros(Int, 3, 3)
+        brier = 0.0
+        count = 0
+        for call in calls
+            call.signal === nothing && continue
+            label = get(targets, call.info_sequence, nothing)
+            label === nothing && continue
+            current_phase = get(phases, call.info_sequence, :unused)
+            current_phase == selected_phase || continue
+            get(phases, label.target_sequence, :unused) == current_phase || continue
+            actual = Int(label.label) + 2
+            probabilities = [call.signal["probabilities"][key] for key in classes]
+            predicted = argmax(probabilities)
+            confusion[actual, predicted] += 1
+            brier += sum((probabilities[i] - (i == actual))^2 for i in 1:3)
+            count += 1
+        end
+        results[String(selected_phase)] = Dict(
+            "classes" => collect(classes),
+            "count" => count,
+            "confusion_matrix" => [collect(confusion[i, :]) for i in 1:3],
+            "multiclass_brier" => count == 0 ? nothing : brier / count,
+            "false_positive_rates" => [
+                count == sum(confusion[i, :]) ? nothing :
+                sum(confusion[j, i] for j in 1:3 if j != i) / (count - sum(confusion[i, :])) for i in 1:3
+            ],
+            "false_negative_rates" => [
+                sum(confusion[i, :]) == 0 ? nothing :
+                sum(confusion[i, j] for j in 1:3 if j != i) / sum(confusion[i, :]) for
+                i in 1:3
+            ],
+        )
     end
-    return Dict(
-        "classes" => collect(classes),
-        "count" => count,
-        "confusion_matrix" => [collect(confusion[i, :]) for i in 1:3],
-        "multiclass_brier" => count == 0 ? nothing : brier / count,
-        "false_positive_rates" => [
-            count == sum(confusion[i, :]) ? nothing :
-            sum(confusion[j, i] for j in 1:3 if j != i) / (count - sum(confusion[i, :])) for
-            i in 1:3
-        ],
-        "false_negative_rates" => [
-            sum(confusion[i, :]) == 0 ? nothing :
-            sum(confusion[i, j] for j in 1:3 if j != i) / sum(confusion[i, :]) for i in 1:3
-        ],
-    )
+    return results
 end
 
 function _experiment_metrics(config, result, calls, trajectories, phase, run_id)

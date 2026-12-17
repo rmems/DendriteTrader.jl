@@ -296,10 +296,16 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
         cutoff > last(ledger).ts_ns && return nothing
-        for index in (decision_step + 1):length(ledger)
-            ledger[index].ts_ns >= cutoff && return index
+        lo, hi = decision_step + 1, length(ledger)
+        while lo < hi
+            mid = lo + (hi - lo) ÷ 2
+            if ledger[mid].ts_ns < cutoff
+                lo = mid + 1
+            else
+                hi = mid
+            end
         end
-        return nothing
+        return lo
     elseif spec.kind == :close
         return view.close_after[decision_step]
     else
@@ -543,7 +549,7 @@ function _snn_row(
         offline_features = _feature_vector(only(frame))
     end
     outcomes = Dict{String, Any}()
-    if evaluated && accepted && !any(i -> i isa CancelIntent, call.intents)
+    if evaluated && accepted && (submits || !any(i -> i isa CancelIntent, call.intents))
         for spec in horizons
             outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
             # A submission earns a label only when one of its own fills occurred

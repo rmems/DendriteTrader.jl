@@ -17,7 +17,7 @@ const ARTIFACT_FILES = (
 
 function _write_atomic(path::AbstractString, contents::AbstractString)
     mktemp(dirname(abspath(path))) do temporary, io
-        write(io, contents)
+        write(io, contents) == ncodeunits(contents) || error("short artifact write")
         close(io)
         # A filesystem rename replaces files atomically and refuses directories.
         # Julia 1.10's mv(force=true) removes the destination recursively.
