@@ -44,9 +44,9 @@ struct ChronologicalSplit
             last(test) <= length(row_sequences) ||
                 throw(ArgumentError("split exceeds row_sequences"))
             for (left, right) in ((train, validation), (validation, test))
-                stop = _split_index(row_sequences[last(left)], "row sequence")
-                start = _split_index(row_sequences[first(right)], "row sequence")
-                widen(start) - stop > embargo ||
+                stop = row_sequences[last(left)]
+                start = row_sequences[first(right)]
+                start > big(stop) + embargo ||
                     throw(ArgumentError("event sequence gap is smaller than embargo"))
             end
         end
@@ -128,11 +128,11 @@ function _first_row_after_sequence_embargo(
     embargo::Int,
     n_int::Int,
 )
-    last_sequence = _split_index(row_sequences[last_row], "row sequence")
-    min_sequence = widen(last_sequence) + embargo + 1
+    last_sequence = row_sequences[last_row]
+    min_sequence = big(last_sequence) + embargo + 1
     start_row = _split_boundary(last_row, 1)
     for row in start_row:n_int
-        if _split_index(row_sequences[row], "row sequence") >= min_sequence
+        if row_sequences[row] >= min_sequence
             return row
         end
     end

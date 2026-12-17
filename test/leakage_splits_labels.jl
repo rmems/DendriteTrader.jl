@@ -210,6 +210,8 @@ end
     options = (validation_size = 1, test_size = 1, embargo = 2, max_horizon = 2)
     sequences = [1, 2, 10, 11, 11, 12, 13, 20, 23]
     folds = walk_forward_splits(9; train_size = 2, row_sequences = sequences, options...)
+    wide = UInt64(typemax(Int)) .+ UInt64.(sequences)
+    @test walk_forward_splits(9; train_size = 2, row_sequences = wide, options...) == folds
     @test length(folds) == 2
     @test folds[1].validation == 3:3
     @test folds[1].test == 7:7
