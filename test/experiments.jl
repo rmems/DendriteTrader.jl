@@ -364,6 +364,10 @@ end
     mktempdir() do dir
         result = run_experiment(load_experiment_config(_exp_config(dir)))
         manifest = result.manifest
+        evaluation = result.metrics["forecast_evaluation"]
+        @test evaluation["count"] > 0
+        @test sum(sum, evaluation["confusion_matrix"]) == evaluation["count"]
+        @test 0 <= evaluation["multiclass_brier"] <= 2
         @test manifest["schema"] == "dendritetrader.experiment_manifest.v1"
         @test manifest["paper_only"] === true
         @test manifest["run_id"] == result.run_id

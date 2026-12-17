@@ -553,6 +553,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     trajectory_sha = bytes2hex(sha256(_jsonl(trajectories)))
 
     metrics = _experiment_metrics(config, result, calls, trajectories, phase, run_id)
+    metrics["forecast_evaluation"] = _forecast_metrics(config, snapshots, phase, calls)
     manifest = _experiment_manifest(
         config,
         session,
@@ -596,6 +597,53 @@ function _count_symbols(values)
         counts[key] = get(counts, key, 0) + 1
     end
     return counts
+end
+
+# Score only forecasts whose anchors and targets both lie in the same holdout.
+function _forecast_metrics(config, snapshots, phase, calls)
+    config.policy == :forecast || return nothing
+    config.horizon_events < length(snapshots) || return nothing
+    labels = label_event_horizon(
+        snapshots;
+        horizon_events = config.horizon_events,
+        threshold_ticks = config.label_threshold_ticks,
+        allow_sequence_gaps = config.allow_sequence_gaps,
+    )
+    phases = Dict(snapshots[i].sequence => phase[i] for i in eachindex(snapshots))
+    targets = Dict(label.anchor_sequence => label for label in labels)
+    classes = ("down", "flat", "up")
+    confusion = zeros(Int, 3, 3)
+    brier = 0.0
+    count = 0
+    for call in calls
+        call.signal === nothing && continue
+        label = get(targets, call.info_sequence, nothing)
+        label === nothing && continue
+        current_phase = get(phases, call.info_sequence, :unused)
+        current_phase in (:validation, :test) || continue
+        get(phases, label.target_sequence, :unused) == current_phase || continue
+        actual = Int(label.label) + 2
+        probabilities = [call.signal["probabilities"][key] for key in classes]
+        predicted = argmax(probabilities)
+        confusion[actual, predicted] += 1
+        brier += sum((probabilities[i] - (i == actual))^2 for i in 1:3)
+        count += 1
+    end
+    return Dict(
+        "classes" => collect(classes),
+        "count" => count,
+        "confusion_matrix" => [collect(confusion[i, :]) for i in 1:3],
+        "multiclass_brier" => count == 0 ? nothing : brier / count,
+        "false_positive_rates" => [
+            count == sum(confusion[i, :]) ? nothing :
+            sum(confusion[j, i] for j in 1:3 if j != i) / (count - sum(confusion[i, :])) for
+            i in 1:3
+        ],
+        "false_negative_rates" => [
+            sum(confusion[i, :]) == 0 ? nothing :
+            sum(confusion[i, j] for j in 1:3 if j != i) / sum(confusion[i, :]) for i in 1:3
+        ],
+    )
 end
 
 function _experiment_metrics(config, result, calls, trajectories, phase, run_id)
