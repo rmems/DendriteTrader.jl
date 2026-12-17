@@ -172,9 +172,21 @@ struct _OutcomeView
     suffix_equity_count::Vector{Int64}
     close_after::Vector{Union{Nothing, Int}}
     venue_indices::Vector{Int}
+    equity_tree::Vector{NTuple{4, Int64}}
+    tree_size::Int
     fills_by_decision::Dict{Int64, Vector{Tuple{Fill, Int64}}}
     orders_by_decision::Dict{Int64, Vector{PaperOrder}}
     realized_by_fill::Dict{String, Int64}
+end
+
+function _combine_windows(left, right)
+    left[4] == 0 && return right
+    right[4] == 0 && return left
+    drawdown = _checked_i64(
+        max(Int128(left[3]), Int128(right[3]), Int128(left[2]) - right[1]),
+        "window drawdown",
+    )
+    return (min(left[1], right[1]), max(left[2], right[2]), drawdown, left[4] + right[4])
 end
 
 function _outcome_view(ledger, fills, orders, realized_by_fill)
@@ -241,6 +253,16 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
         suffix_max[index] = max_equity
         suffix_count[index] = count
     end
+    tree_size = nextpow(2, max(1, n))
+    empty_node = (typemax(Int64), typemin(Int64), Int64(0), Int64(0))
+    tree = fill(empty_node, 2 * tree_size)
+    for i in 1:n
+        value = ledger[i].equity_subunits
+        value === nothing || (tree[tree_size + i - 1] = (value, value, Int64(0), Int64(1)))
+    end
+    for i in (tree_size - 1):-1:1
+        tree[i] = _combine_windows(tree[2 * i], tree[2 * i + 1])
+    end
     return _OutcomeView(
         ledger,
         suffix_min,
@@ -249,6 +271,8 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
         suffix_count,
         close_after,
         venue_indices,
+        tree,
+        tree_size,
         fills_by_decision,
         orders_by_decision,
         realized_by_fill,
@@ -296,19 +320,23 @@ function _window_extremes(view::_OutcomeView, decision_step::Int, end_index::Int
             view.suffix_equity_count[decision_step],
         )
     end
-    min_equity, max_equity = typemax(Int64), typemin(Int64)
-    runmax, max_dd, count = typemin(Int64), Int64(0), 0
-    for index in decision_step:end_index
-        equity = ledger[index].equity_subunits
-        if equity !== nothing
-            runmax = max(runmax, equity)
-            max_dd = max(max_dd, runmax - equity)
-            min_equity = min(min_equity, equity)
-            max_equity = max(max_equity, equity)
-            count += 1
+    left = view.tree_size + decision_step - 1
+    right = view.tree_size + end_index - 1
+    empty_node = (typemax(Int64), typemin(Int64), Int64(0), Int64(0))
+    before, after = empty_node, empty_node
+    while left <= right
+        if isodd(left)
+            before = _combine_windows(before, view.equity_tree[left])
+            left += 1
         end
+        if iseven(right)
+            after = _combine_windows(view.equity_tree[right], after)
+            right -= 1
+        end
+        left ÷= 2
+        right ÷= 2
     end
-    return (min_equity, max_equity, max_dd, count)
+    return _combine_windows(before, after)
 end
 
 function _horizon_outcome(
@@ -508,8 +536,14 @@ function _snn_row(
         transform!(normalizer, frame)
         features = _feature_vector(only(frame))
     end
+    offline_features = nothing
+    if call.features !== nothing && normalizer.fitted
+        frame = FeatureFrame(FeatureRow[call.features])
+        transform!(normalizer, frame)
+        offline_features = _feature_vector(only(frame))
+    end
     outcomes = Dict{String, Any}()
-    if evaluated && accepted
+    if evaluated && accepted && !any(i -> i isa CancelIntent, call.intents)
         for spec in horizons
             outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
             # A submission earns a label only when one of its own fills occurred
@@ -531,6 +565,7 @@ function _snn_row(
         "phase" => String(phase),
         "features" => features,
         "raw_features" => raw_features,
+        "offline_train_normalized_features" => offline_features,
         "signal" => observed_in_phase ? call.signal : nothing,
         "decision_target" => target,
         "outcome" => outcomes,

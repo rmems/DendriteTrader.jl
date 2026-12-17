@@ -564,6 +564,14 @@ end
     equity = outcome_view([lp(i, 0; equity = e) for (i, e) in enumerate([250, 120, 100, 140, 90])])
     @test ex._window_extremes(equity, 2, 4) == (100, 140, 20, 3)
     @test ex._window_extremes(equity, 2, 5) == (90, 140, 50, 4)
+    for a in 1:5, b in a:5
+        prices = [250, 120, 100, 140, 90][a:b]
+        dd = maximum(
+            [0; [prices[i] - prices[j] for i in eachindex(prices) for j in i:length(prices)]],
+        )
+        @test ex._window_extremes(equity, a, b) ==
+              (minimum(prices), maximum(prices), dd, length(prices))
+    end
 
     # Split sizes that do not cover the session leave an "unused" tail rather
     # than mislabeled embargo events.

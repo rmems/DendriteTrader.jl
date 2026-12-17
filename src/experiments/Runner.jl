@@ -345,7 +345,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             elseif p_down >= config.threshold && inventory > 0
                 return OrderIntent(
                     Sell,
-                    inventory,
+                    min(inventory, config.limits.max_order_lots),
                     first(first(ctx.snapshot.bids));
                     time_in_force = :ioc,
                     tag = "forecast_down",
@@ -365,9 +365,13 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         snapshot = config.policy == :external ? deepcopy(ctx.snapshot) : ctx.snapshot
         features = ctx.features
         if features !== nothing
-            if ctx.info_sequence > train_hi &&
-               previous_complete_sequence !== nothing &&
-               previous_complete_sequence <= train_hi
+            if previous_complete_sequence !== nothing && (
+                (previous_complete_sequence <= train_hi < ctx.info_sequence) || (
+                    previous_complete_sequence <=
+                    events[last(split.validation)].sequence <
+                    ctx.info_sequence
+                )
+            )
                 features = nothing
             end
             previous_complete_sequence = ctx.info_sequence
