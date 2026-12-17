@@ -181,6 +181,7 @@ function _outcome_aggregates(trajectories, horizons)
         outcomes = [
             row["outcome"]["horizons"][spec.name] for
             row in trajectories if row["decision"]["evaluated"] &&
+                row["phase"] in ("validation", "test") &&
                 haskey(row["outcome"]["horizons"], spec.name) &&
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
@@ -237,7 +238,8 @@ test event, so observations beyond the split do not affect fills or valuation.
 `policy.name = "external"` requires `decide`; `signal` is an optional callable
 `ctx -> Union{Nothing, AbstractDict}` recorded next to every call. Nested dictionaries use string or symbol keys.
 Vectors and tuples become arrays. Scalar values can be strings, symbols, booleans,
-integers, floats, or `nothing`. Built-in
+integers, finite Float64-representable floats, or `nothing`. Optional `producer`
+and `checkpoint` fields are recorded in the manifest. Built-in
 policies do not accept `decide`/`signal`.
 """
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
@@ -526,6 +528,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         trajectory_sha,
         core_hash,
         run_id,
+        calls,
     )
     return ExperimentResult(
         config,
@@ -594,7 +597,18 @@ function _experiment_manifest(
     trajectory_sha,
     core_hash,
     run_id,
+    calls,
 )
+    signal_sources = Dict{String, Any}[]
+    for call in calls
+        call.signal === nothing && continue
+        source = Dict(
+            key => call.signal[key] for
+            key in ("producer", "checkpoint") if haskey(call.signal, key)
+        )
+        isempty(source) || push!(signal_sources, source)
+    end
+    unique!(signal_sources)
     events = session.events
     range_dict(range) = Dict{String, Any}(
         "indices" => [first(range), last(range)],
@@ -664,6 +678,7 @@ function _experiment_manifest(
         "model" => model_dict,
         "policy" => Dict{String, Any}(
             "name" => String(config.policy),
+            "signal_sources" => signal_sources,
             "threshold" => config.threshold,
             "order_lots" => config.order_lots,
             "max_inventory_lots" => config.policy_max_inventory_lots,

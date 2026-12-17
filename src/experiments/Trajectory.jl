@@ -377,6 +377,10 @@ function _horizon_outcome(
         "decision_realized_pnl_subunits" => realized,
         "decision_fees_subunits" => fees,
         "decision_net_lots" => net_lots,
+        "decision_turnover_lots" => _checked_i64(
+            sum((Int128(f.qty_lots) for f in window_fills); init = Int128(0)),
+            "decision turnover lots",
+        ),
         "decision_fills" => length(window_fills),
         "max_drawdown_subunits" => max_dd,
         "max_adverse_excursion_subunits" => mae,

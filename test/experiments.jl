@@ -304,6 +304,8 @@ end
             session_end = horizons["session_end"]
             decision_fills = [f for f in fills if f.decision_id == row["decision_id"]]
             @test session_end["decision_fills"] == length(decision_fills)
+            @test session_end["decision_turnover_lots"] ==
+                  sum(f.qty_lots for f in decision_fills; init = Int64(0))
             @test session_end["decision_fees_subunits"] ==
                   sum(f.fee_subunits for f in decision_fills; init = Int64(0))
             @test session_end["decision_net_lots"] == sum(
@@ -607,7 +609,11 @@ end
             ctx ->
                 ctx.info_sequence == 22 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
                 nothing
-        run1 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 1))
+        run1 = run_experiment(
+            config;
+            decide,
+            signal = ctx -> Dict("marker" => 1, "producer" => "test", "checkpoint" => "v1"),
+        )
         run2 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 2))
         @test length(run1.calls) == 22
         @test run1.phase[(end - 1):end] == [:unused, :unused]
@@ -629,5 +635,7 @@ end
         @test !isfile(joinpath(dir, "metrics.json"))
         @test run1.simulation.result_hash == run2.simulation.result_hash
         @test run1.run_id != run2.run_id
+        @test run1.manifest["policy"]["signal_sources"] ==
+              [Dict("producer" => "test", "checkpoint" => "v1")]
     end
 end
