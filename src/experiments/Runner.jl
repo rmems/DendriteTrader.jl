@@ -141,7 +141,12 @@ function _signal_payload(dict::AbstractDict)
     return result
 end
 _signal_payload(values::Union{AbstractVector, Tuple}) = [_signal_payload(value) for value in values]
-_signal_payload(value::Union{Nothing, Bool, Integer, AbstractString, Symbol, AbstractFloat}) = value
+_signal_payload(value::Union{Nothing, Bool, Integer, AbstractString, Symbol}) = value
+function _signal_payload(value::AbstractFloat)
+    number = Float64(value)
+    isfinite(number) || throw(ArgumentError("signal floats must be finite Float64 values"))
+    return number
+end
 _signal_payload(value) = throw(ArgumentError("unsupported signal value type $(typeof(value))"))
 
 function _code_provenance()
@@ -407,12 +412,18 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         last(split.test) == n ? session :
         ReplaySession(events[1:last(split.test)]; policy = session.policy)
     result = simulate!(portfolio, execution_session, wrapped; config = sim_config)
-    phase_ends = Dict{Symbol, Int}()
-    for (index, point) in enumerate(result.ledger)
-        point.kind == :venue_event || continue
-        phase_ends[phase_by_sequence[point.ref]] = index
+    venue_steps = Dict(
+        point.ref => index for
+        (index, point) in enumerate(result.ledger) if point.kind == :venue_event
+    )
+    segment_ends = Dict{Int64, Int}()
+    segment_end = length(result.ledger)
+    for i in last(split.test):-1:1
+        if i < last(split.test) && phase[i] != phase[i + 1]
+            segment_end = venue_steps[events[i].sequence]
+        end
+        segment_ends[events[i].sequence] = segment_end
     end
-    phase_ends[:test] = length(result.ledger)
 
     # The simulator increments its decision counter once per wrapped call, so call i
     # pairs with the i-th `:decision` ledger point.
@@ -466,7 +477,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 normalizer,
                 placeholder_run_id,
                 evaluated,
-                phase_ends[call_phase],
+                segment_ends[call.info_sequence],
                 call.info_sequence > train_hi,
             ),
         )
@@ -680,7 +691,13 @@ function _experiment_manifest(
         ),
         "artifacts" => Dict{String, Any}(),
         "reproduction" => Dict{String, Any}(
-            "command" => "julia --project=. scripts/run_experiment.jl <config.toml> <outdir>",
+            "command" =>
+                config.policy == :external ? nothing :
+                "julia --project=. scripts/run_experiment.jl <config.toml> <outdir>",
+            "external_policy" =>
+                config.policy == :external ?
+                "Use run_experiment with the original decide and optional signal callbacks." :
+                nothing,
             "determinism" => "core_hash covers the config document, dataset hash, recorded signals and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
         ),
         "disclaimer" => "Experimental research output on replayed data. Fills are L2 approximations. Not a production HFT runtime, profit claim or financial advice.",

@@ -612,6 +612,21 @@ end
         @test length(run1.calls) == 22
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
+        @test run1.manifest["reproduction"]["command"] === nothing
+        @test !haskey(last(run1.snn)["outcome"], "events_3")
+        @test_throws ArgumentError run_experiment(
+            config;
+            decide,
+            signal = ctx -> Dict("overflow" => BigFloat("1e400")),
+        )
+        input = joinpath(dir, "trajectory.jsonl")
+        mv(config.session_path, input)
+        write(path, replace(read(path, String), basename(config.session_path) => basename(input)))
+        input_bytes = read(input)
+        run = run_experiment(load_experiment_config(path); decide)
+        @test_throws ArgumentError write_artifacts(run, dir)
+        @test read(input) == input_bytes
+        @test !isfile(joinpath(dir, "metrics.json"))
         @test run1.simulation.result_hash == run2.simulation.result_hash
         @test run1.run_id != run2.run_id
     end

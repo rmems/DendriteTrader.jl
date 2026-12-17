@@ -158,6 +158,16 @@ the files on disk marks a complete set. Returns the written paths.
 """
 function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
+    input = realpath(result.config.session_path)
+    output = realpath(dir)
+    for name in ARTIFACT_FILES
+        destination = joinpath(output, name)
+        # Resolve directory and file aliases before publishing any payload.
+        candidate = ispath(destination) ? realpath(destination) : destination
+        same_path = Sys.iswindows() ? lowercase(candidate) == lowercase(input) : candidate == input
+        same_path &&
+            throw(ArgumentError("artifact destination overlaps replay input: $(destination)"))
+    end
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",

@@ -143,7 +143,7 @@ _venue_rejected(order::PaperOrder) =
 function _decision_status(call::TrajectoryCall, records, fills, orders)
     intents = _decision_action(call)
     intents == "none" && return "none"
-    intents == "cancel" && return "cancel_request"
+    intents == "cancel" && return any(r -> r.accepted, records) ? "cancel_request" : "rejected"
     isempty(fills) || return "executed"
     submits = [r for r in records if r.action == :submit]
     !isempty(submits) && all(r -> !r.accepted, submits) && return "rejected"
@@ -315,7 +315,12 @@ function _horizon_outcome(
     ledger = view.ledger
     resolved = if spec.kind == :close && iszero(ledger[decision_step].inventory_lots)
         fills = _decision_fills(view, decision_id)
-        isempty(fills) ? nothing : view.close_after[minimum(last, fills)]
+        if isempty(fills)
+            nothing
+        else
+            first_fill = minimum(last, fills)
+            iszero(ledger[first_fill].inventory_lots) ? first_fill : view.close_after[first_fill]
+        end
     else
         _horizon_end_step(view, spec, decision_step)
     end
@@ -460,8 +465,10 @@ function _prediction_row(call, phase, records, run_id)
     )
 end
 
-function _snn_decision_target(call, status)
-    (status == "rejected" || status == "rejected_at_activation") && return "rejected"
+function _snn_decision_target(call, records)
+    if !isempty(call.intents) && !any(r -> r.accepted, records)
+        return "rejected"
+    end
     submits = [i for i in call.intents if i isa OrderIntent]
     isempty(submits) && return any(i -> i isa CancelIntent, call.intents) ? "cancel" : "hold"
     any(i -> i isa CancelIntent, call.intents) && return "mixed"
@@ -483,9 +490,8 @@ function _snn_row(
     phase_end,
     normalization_available,
 )
-    decision_fills = [f for (f, _) in _decision_fills(view, call.decision_id)]
-    status =
-        _decision_status(call, records, decision_fills, _decision_orders(view, call.decision_id))
+    target = evaluated ? _snn_decision_target(call, records) : nothing
+    raw_features = call.features === nothing ? nothing : _feature_vector(call.features)
     features = nothing
     if call.features !== nothing && normalizer.fitted && normalization_available
         frame = FeatureFrame(FeatureRow[call.features])
@@ -493,10 +499,10 @@ function _snn_row(
         features = _feature_vector(only(frame))
     end
     outcomes = Dict{String, Any}()
-    if evaluated && status != "rejected" && status != "rejected_at_activation"
+    if evaluated && target != "rejected"
         for spec in horizons
             outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
-            if outcome["end_step"] <= phase_end
+            if outcome["end_reason"] == "horizon_reached" && outcome["end_step"] <= phase_end
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
             end
         end
@@ -518,8 +524,9 @@ function _snn_row(
         "timestamp_ns" => call.decision_ts_ns,
         "phase" => String(phase),
         "features" => features,
+        "raw_features" => raw_features,
         "signal" => snn_signal,
-        "decision_target" => evaluated ? _snn_decision_target(call, status) : nothing,
+        "decision_target" => target,
         "outcome" => outcomes,
     )
 end
