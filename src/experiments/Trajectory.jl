@@ -269,6 +269,7 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
         return nothing
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
+        cutoff > last(ledger).ts_ns && return nothing
         for index in (decision_step + 1):length(ledger)
             ledger[index].ts_ns >= cutoff && return index
         end
@@ -494,9 +495,8 @@ function _snn_row(
     normalization_available,
 )
     target = evaluated ? _snn_decision_target(call) : nothing
-    orders = _decision_orders(view, call.decision_id)
-    fills = _decision_fills(view, call.decision_id)
-    status = _decision_status(call, records, fills, orders)
+    accepted = isempty(call.intents) || any(r -> r.accepted, records)
+    submits = any(i -> i isa OrderIntent, call.intents)
     raw_features = call.features === nothing ? nothing : _feature_vector(call.features)
     features = nothing
     if call.features !== nothing && normalizer.fitted && normalization_available
@@ -505,22 +505,18 @@ function _snn_row(
         features = _feature_vector(only(frame))
     end
     outcomes = Dict{String, Any}()
-    if evaluated && status != "rejected" && status != "rejected_at_activation"
+    if evaluated && accepted
         for spec in horizons
             outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
-            if outcome["end_reason"] == "horizon_reached" && outcome["end_step"] <= phase_end
+            # A submission earns a label only when one of its own fills occurred
+            # within the window, regardless of how its orders terminate later.
+            if outcome["end_reason"] == "horizon_reached" &&
+               outcome["end_step"] <= phase_end &&
+               (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
             end
         end
     end
-    signal = call.signal
-    snn_signal =
-        signal === nothing ? nothing :
-        Dict{String, Any}(
-            "confidence" => get(signal, "confidence", nothing),
-            "side" => get(signal, "argmax", nothing),
-            "probabilities" => get(signal, "probabilities", nothing),
-        )
     return Dict{String, Any}(
         "record_type" => SNN_RECORD_TYPE,
         "schema_version" => 1,
@@ -531,7 +527,7 @@ function _snn_row(
         "phase" => String(phase),
         "features" => features,
         "raw_features" => raw_features,
-        "signal" => snn_signal,
+        "signal" => call.signal,
         "decision_target" => target,
         "outcome" => outcomes,
     )

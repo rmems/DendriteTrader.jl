@@ -158,8 +158,18 @@ the files on disk marks a complete set. Returns the written paths.
 """
 function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
-    input = realpath(result.config.session_path)
     output = realpath(dir)
+    lock_dir = joinpath(output, ".dendritetrader-write-lock")
+    mkdir(lock_dir)
+    try
+        return _publish_artifacts(result, dir, output)
+    finally
+        rm(lock_dir)
+    end
+end
+
+function _publish_artifacts(result, dir, output)
+    input = realpath(result.config.session_path)
     for name in ARTIFACT_FILES
         destination = joinpath(output, name)
         # Resolve directory and file aliases before publishing any payload.

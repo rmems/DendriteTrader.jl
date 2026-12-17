@@ -109,11 +109,9 @@ end
 # Hash and parse the same manifest bytes from the active experiment project.
 function _dependency_provenance(project = Base.active_project())
     project === nothing && return (nothing, nothing)
-    dir = dirname(project)
-    prefix = basename(project) == "JuliaProject.toml" ? "JuliaManifest" : "Manifest"
-    versioned = joinpath(dir, "$(prefix)-v$(VERSION.major).$(VERSION.minor).toml")
-    manifest_path = isfile(versioned) ? versioned : joinpath(dir, "$(prefix).toml")
-    isfile(manifest_path) || return (nothing, nothing)
+    isfile(project) || return (nothing, nothing)
+    manifest_path = Base.project_file_manifest_path(project)
+    (manifest_path !== nothing && isfile(manifest_path)) || return (nothing, nothing)
     bytes = read(manifest_path)
     manifest_sha = bytes2hex(sha256(bytes))
     deps = try
@@ -452,7 +450,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         evaluated =
             call.info_sequence in eval_set &&
             config.policy != :none &&
-            (config.policy != :forecast || call.info_sequence > train_hi)
+            (config.policy != :forecast || call.signal !== nothing)
         push!(
             trajectories,
             _trajectory_row(
@@ -478,7 +476,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 step,
                 normalizer,
                 placeholder_run_id,
-                evaluated,
+                evaluated && step <= segment_ends[call.info_sequence],
                 segment_ends[call.info_sequence],
                 call.info_sequence > train_hi,
             ),

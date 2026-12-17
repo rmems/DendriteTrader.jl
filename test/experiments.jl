@@ -583,7 +583,9 @@ end
         project = joinpath(dir, "Project.toml")
         provenance = DendriteTrader.Experiments._dependency_provenance
         @test provenance(project) == (nothing, nothing)
-        manifest = joinpath(dir, "Manifest.toml")
+        write(project, "manifest = \"Custom.toml\"\n")
+        write(joinpath(dir, "Manifest.toml"), "")
+        manifest = joinpath(dir, "Custom.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
         @test provenance(project) == (Dict("Example" => "1.2.3"), bytes2hex(sha256(read(manifest))))
     end
@@ -619,6 +621,11 @@ end
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
         @test run1.manifest["reproduction"]["command"] === nothing
+        @test last(run1.snn)["signal"]["marker"] == 1
+        busy_dir = mkdir(joinpath(dir, "busy"))
+        mkdir(joinpath(busy_dir, ".dendritetrader-write-lock"))
+        @test_throws Base.IOError write_artifacts(run1, busy_dir)
+        @test readdir(busy_dir) == [".dendritetrader-write-lock"]
         @test !haskey(last(run1.snn)["outcome"], "events_3")
         @test_throws ArgumentError run_experiment(
             config;
