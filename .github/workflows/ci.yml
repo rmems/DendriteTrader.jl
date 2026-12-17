@@ -17,6 +17,8 @@ permissions:
 jobs:
   test:
     name: Test (Julia ${{ matrix.julia-version }})
+    env:
+      JULIA_NUM_THREADS: "4"
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

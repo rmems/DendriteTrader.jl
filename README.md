@@ -465,7 +465,7 @@ The former SpikeKelly function names are preserved inside DendriteTrader where p
 ## Running Tests
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'
+julia --threads=4 --project=. -e 'using Pkg; Pkg.test()'
 ```
 
 ## License
