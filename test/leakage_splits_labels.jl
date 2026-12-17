@@ -186,6 +186,12 @@ end
     lookback_violations = feature_lookback_violations(documented, row_sequences, lookback_of)
     @test isempty(label_violations)
     @test isempty(lookback_violations)
+    for split in documented
+        last_validation = last(split.validation)
+        first_test = first(split.test)
+        @test target_of(last_validation) < row_sequences[first_test]
+        @test lookback_of(first_test) > row_sequences[last_validation]
+    end
 
     # Scaling the row embargo by rows-per-event removes the overlap, which confirms the
     # violation above is a unit mismatch rather than a test artifact.
@@ -198,6 +204,28 @@ end
     leaky = leaky_no_embargo_splits(n; split_kwargs...)
     @test !isempty(label_horizon_violations(leaky, row_sequences, target_of))
     @test !isempty(feature_lookback_violations(leaky, row_sequences, lookback_of))
+end
+
+@testset "Skipped events and incomplete walk-forward windows" begin
+    options = (validation_size = 1, test_size = 1, embargo = 2, max_horizon = 2)
+    sequences = [1, 2, 10, 11, 11, 12, 13, 20, 23]
+    folds = walk_forward_splits(9; train_size = 2, row_sequences = sequences, options...)
+    @test length(folds) == 2
+    @test folds[1].validation == 3:3
+    @test folds[1].test == 7:7
+    @test folds[2].validation == 8:8
+    @test folds[2].test == 9:9
+    @test all(split -> split.embargo == 2, folds)
+    @test_throws ArgumentError ChronologicalSplit(1:2, 3:3, 7:7, 2)
+    @test_throws ArgumentError ChronologicalSplit(1:2, 6:6, 9:9, 2)
+    for size in (9, 10)
+        @test_throws ArgumentError walk_forward_splits(
+            9;
+            train_size = size,
+            row_sequences = sequences,
+            options...,
+        )
+    end
 end
 
 # ── 2. RidgeClassifier labels stay inside the training frame ────────────────

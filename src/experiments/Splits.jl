@@ -11,7 +11,8 @@ struct ChronologicalSplit
         train::UnitRange{Int},
         validation::UnitRange{Int},
         test::UnitRange{Int},
-        embargo::Int,
+        embargo::Int;
+        row_sequences::Union{Nothing, AbstractVector{<:Integer}} = nothing,
     )
         embargo >= 0 || throw(ArgumentError("embargo must be non-negative"))
         !isempty(train) && !isempty(validation) && !isempty(test) ||
@@ -23,10 +24,19 @@ struct ChronologicalSplit
             throw(ArgumentError("train range must precede validation range"))
         last(validation) < first(test) ||
             throw(ArgumentError("validation range must precede test range"))
-        _split_gap(first(validation), last(train)) >= embargo ||
-            throw(ArgumentError("train/validation gap is smaller than embargo"))
-        _split_gap(first(test), last(validation)) >= embargo ||
-            throw(ArgumentError("validation/test gap is smaller than embargo"))
+        if row_sequences === nothing
+            _split_gap(first(validation), last(train)) == embargo ||
+                throw(ArgumentError("train/validation embargo does not match"))
+            _split_gap(first(test), last(validation)) == embargo ||
+                throw(ArgumentError("validation/test embargo does not match"))
+        else
+            for (left, right) in ((train, validation), (validation, test))
+                stop = _split_index(row_sequences[last(left)], "row sequence")
+                start = _split_index(row_sequences[first(right)], "row sequence")
+                widen(start) - stop > embargo ||
+                    throw(ArgumentError("event sequence gap is smaller than embargo"))
+            end
+        end
         return new(train, validation, test, embargo)
     end
 end
@@ -106,7 +116,7 @@ function _first_row_after_sequence_embargo(
     n_int::Int,
 )
     last_sequence = _split_index(row_sequences[last_row], "row sequence")
-    min_sequence = _split_boundary(_split_boundary(last_sequence, embargo), 1)
+    min_sequence = widen(last_sequence) + embargo + 1
     start_row = _split_boundary(last_row, 1)
     for row in start_row:n_int
         if _split_index(row_sequences[row], "row sequence") >= min_sequence
@@ -134,8 +144,11 @@ window ending at row `i` with sequence `s`, the next window starts at the first 
 row whose sequence is at least `s + embargo + 1`. Use this when several rows share
 one event (per-level or merged trade/book rows) so a horizon declared in events is
 not under-covered. `ChronologicalSplit.embargo` still stores the requested embargo
-(in the units of that call); the row gap may be larger than that value when
-sequences are shared.
+(in the units of that call); the row gap can be larger for repeated sequences or smaller
+for skipped sequences. Match the sequence units to the label horizon. For example,
+`label_event_horizon` counts observed snapshots even when the feed has gaps.
+For those labels, pass each row's position in the original snapshot stream
+instead of a gapped exchange identifier.
 """
 function walk_forward_splits(
     n::Integer;
@@ -162,6 +175,7 @@ function walk_forward_splits(
     sequences = nothing
     if row_sequences !== nothing
         length(row_sequences) == n_int || throw(ArgumentError("row_sequences length must equal n"))
+        Base.require_one_based_indexing(row_sequences)
         for index in 2:n_int
             row_sequences[index] < row_sequences[index - 1] &&
                 throw(ArgumentError("row_sequences must be non-decreasing"))
@@ -178,6 +192,7 @@ function walk_forward_splits(
             test_start = _split_boundary(_split_boundary(validation_end, embargo_int), 1)
             test_end = _split_boundary(test_start, test_size_int - 1)
         else
+            train_end < n_int || break
             validation_start =
                 _first_row_after_sequence_embargo(sequences, train_end, embargo_int, n_int)
             validation_start === nothing && break
@@ -198,7 +213,8 @@ function walk_forward_splits(
                 1:train_end,
                 validation_start:validation_end,
                 test_start:test_end,
-                embargo_int,
+                embargo_int;
+                row_sequences = sequences,
             ),
         )
         train_end = test_end
