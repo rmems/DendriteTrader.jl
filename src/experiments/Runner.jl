@@ -265,6 +265,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         test_size = config.test_size,
         embargo = config.embargo,
     )
+    if last(split.test) < n &&
+       events[last(split.test)].exchange_ts_ns == events[last(split.test) + 1].exchange_ts_ns
+        throw(ArgumentError("the test cutoff splits a venue timestamp"))
+    end
     phase = _phase_tags(split, n)
     phase_by_sequence = Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:n)
     eval_set = _eval_sequences(events, split, config.evaluate_on)
@@ -355,13 +359,21 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     end
 
     calls = TrajectoryCall[]
+    previous_complete_sequence = nothing
     function wrapped(ctx::DecisionContext)
         snapshot = config.policy == :external ? deepcopy(ctx.snapshot) : ctx.snapshot
+        features = ctx.features
+        if features !== nothing
+            if ctx.info_sequence > train_hi &&
+               previous_complete_sequence !== nothing &&
+               previous_complete_sequence <= train_hi
+                features = nothing
+            end
+            previous_complete_sequence = ctx.info_sequence
+        end
         forecast =
-            if config.policy == :forecast &&
-               ctx.features !== nothing &&
-               ctx.info_sequence > train_hi
-                only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
+            if config.policy == :forecast && features !== nothing && ctx.info_sequence > train_hi
+                only(predict!(model, FeatureFrame(FeatureRow[features]), horizon))
             else
                 nothing
             end
@@ -384,7 +396,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 ctx.info_exchange_ts_ns,
                 ctx.event,
                 snapshot,
-                ctx.features,
+                features,
                 ctx.reported_inventory_lots,
                 ctx.reported_cash_subunits,
                 sig,
@@ -417,7 +429,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
     )
     segment_ends = Dict{Int64, Int}()
-    segment_end = length(result.ledger)
+    segment_end = if last(split.test) == n
+        length(result.ledger)
+    else
+        cutoff = events[last(split.test) + 1].exchange_ts_ns
+        findlast(point -> point.ts_ns < cutoff, result.ledger)::Int
+    end
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
             segment_end = venue_steps[events[i + 1].sequence] - 1
@@ -476,7 +493,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 step,
                 normalizer,
                 placeholder_run_id,
-                evaluated && step <= segment_ends[call.info_sequence],
+                evaluated,
+                step <= segment_ends[call.info_sequence],
                 segment_ends[call.info_sequence],
                 call.info_sequence > train_hi,
             ),

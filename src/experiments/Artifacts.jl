@@ -159,12 +159,9 @@ the files on disk marks a complete set. Returns the written paths.
 function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
     output = realpath(dir)
-    lock_dir = joinpath(output, ".dendritetrader-write-lock")
-    mkdir(lock_dir)
-    try
-        return _publish_artifacts(result, dir, output)
-    finally
-        rm(lock_dir)
+    lock_path = joinpath(output, ".dendritetrader-write-lock")
+    return mkpidlock(lock_path; wait = false, stale_age = 120) do
+        _publish_artifacts(result, dir, output)
     end
 end
 

@@ -623,9 +623,14 @@ end
         @test run1.manifest["reproduction"]["command"] === nothing
         @test last(run1.snn)["signal"]["marker"] == 1
         busy_dir = mkdir(joinpath(dir, "busy"))
-        mkdir(joinpath(busy_dir, ".dendritetrader-write-lock"))
-        @test_throws Base.IOError write_artifacts(run1, busy_dir)
-        @test readdir(busy_dir) == [".dendritetrader-write-lock"]
+        pidfile =
+            DendriteTrader.Experiments.mkpidlock(joinpath(busy_dir, ".dendritetrader-write-lock"))
+        try
+            @test_throws Exception write_artifacts(run1, busy_dir)
+            @test readdir(busy_dir) == [".dendritetrader-write-lock"]
+        finally
+            close(pidfile)
+        end
         @test !haskey(last(run1.snn)["outcome"], "events_3")
         @test_throws ArgumentError run_experiment(
             config;

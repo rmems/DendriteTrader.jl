@@ -12,6 +12,7 @@ manifest and SNN-ready rows. Included after `Simulation` because it drives it.
 module Experiments
 
 using Dates
+using FileWatching.Pidfile: mkpidlock
 using JSON
 using SHA
 using TOML

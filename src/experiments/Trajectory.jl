@@ -491,9 +491,11 @@ function _snn_row(
     normalizer,
     run_id,
     evaluated,
+    observed_in_phase,
     phase_end,
     normalization_available,
 )
+    evaluated = evaluated && observed_in_phase
     target = evaluated ? _snn_decision_target(call) : nothing
     accepted = isempty(call.intents) || any(r -> r.accepted, records)
     submits = any(i -> i isa OrderIntent, call.intents)
@@ -527,7 +529,7 @@ function _snn_row(
         "phase" => String(phase),
         "features" => features,
         "raw_features" => raw_features,
-        "signal" => call.signal,
+        "signal" => observed_in_phase ? call.signal : nothing,
         "decision_target" => target,
         "outcome" => outcomes,
     )
