@@ -269,6 +269,11 @@ end
             @test row["decision"]["action"] == "none"
             @test isempty(row["decision"]["intents"])
         end
+        @test all(row -> row["signal"] === nothing, result.trajectories[1:10])
+        @test all(
+            row -> row["decision_target"] === nothing && isempty(row["outcome"]),
+            result.snn[1:18],
+        )
         test_rows = [row for row in result.trajectories if row["phase"] == "test"]
         @test length(test_rows) == 6
         @test all(row -> row["info_sequence"] in 19:24, test_rows)
@@ -434,7 +439,8 @@ end
                   haskey(row, "signal") &&
                   haskey(row, "decision_target") &&
                   haskey(row, "outcome")
-            @test row["decision_target"] in ("buy", "sell", "hold", "rejected", "mixed")
+            @test row["decision_target"] in
+                  (nothing, "buy", "sell", "hold", "rejected", "mixed", "cancel")
         end
         summary = read(joinpath(outdir, "summary.md"), String)
         @test occursin(result.run_id, summary)
@@ -578,5 +584,35 @@ end
         manifest = joinpath(dir, "Manifest.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
         @test provenance(project) == (Dict("Example" => "1.2.3"), bytes2hex(sha256(read(manifest))))
+    end
+end
+
+@testset "artifact publication preserves directories" begin
+    mktempdir() do dir
+        destination = mkdir(joinpath(dir, "metrics.json"))
+        sentinel = joinpath(destination, "keep.txt")
+        write(sentinel, "keep")
+        @test_throws Base.IOError DendriteTrader.Experiments._write_atomic(destination, "{}")
+        @test read(sentinel, String) == "keep"
+        @test readdir(dir) == ["metrics.json"]
+    end
+end
+
+@testset "unused data cannot fill a last-test order" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2", splits)
+        config = load_experiment_config(path)
+        decide =
+            ctx ->
+                ctx.info_sequence == 22 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
+                nothing
+        run1 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 1))
+        run2 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 2))
+        @test length(run1.calls) == 22
+        @test run1.phase[(end - 1):end] == [:unused, :unused]
+        @test isempty(run1.simulation.fills)
+        @test run1.simulation.result_hash == run2.simulation.result_hash
+        @test run1.run_id != run2.run_id
     end
 end

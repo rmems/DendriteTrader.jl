@@ -219,9 +219,10 @@ train/embargo/validation/embargo/test split over event positions, fits the decla
 baseline model and the `RollingZScore` on **train rows only**, drives `simulate!`
 with a wrapped decision function that may only act on the `evaluate_on` phase, and
 emits the issue #76 trajectory export. `evaluate_on` is `test`, `validation_test`,
-or `all`; `all` lets the policy act on train and embargo rows too — an in-sample
-diagnostic, not the held-out evaluation default. Events past the test range are
-phase-tagged `unused` when the declared sizes do not cover the session.
+or `all`. An external policy can act on training observations in `all` mode for
+in-sample diagnostics. The fitted forecast policy first becomes available after
+training. The execution replay ends at the last test event. Any remaining input
+events have phase `unused` and are excluded from execution.
 `write_artifacts` writes the artifact set: `manifest.json`, `metrics.json`,
 `predictions.jsonl`, `trajectory.jsonl`, `snn_trajectory.jsonl`,
 `normalization.json` and `summary.md`. Each file is written atomically (unique
@@ -239,9 +240,11 @@ and MAE/MFE in integer subunits. Rejected decisions — including orders the ven
 refused at activation — appear as `rejected` / `rejected_at_activation` without
 fabricated PnL. `snn_trajectory.jsonl` is the compact supervisor-training view:
 phase, train-normalized features, the signal, the decision target and per-horizon
-paper PnL. Outcome labels are forward-looking by design — a row's `outcome`
-reflects run events after its phase boundary — so consumers building train-only
-sets must honor the `phase` tag. The manifest records code provenance (including
+paper PnL. The compact export uses a null decision target when the policy did
+not run and uses `cancel` for cancellation-only calls. Its outcomes only include
+windows that end within the row's phase. Full trajectory outcomes can cross phase
+boundaries. Horizon aggregates summarize overlapping windows. The simulation
+metrics report run-level PnL. The manifest records code provenance (including
 resolved dependency versions), dataset and result hashes, seeds,
 split boundaries, normalization parameters, assumptions and diagnostic flags
 (zero-latency, zero-cost); `run_id` and `core_hash` cover only the deterministic

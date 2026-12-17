@@ -16,11 +16,14 @@ const ARTIFACT_FILES = (
 )
 
 function _write_atomic(path::AbstractString, contents::AbstractString)
-    # A unique temp name on the same filesystem keeps a rename atomic and avoids
-    # collisions between concurrent writers to the same directory.
-    temporary = tempname(dirname(abspath(path)))
-    write(temporary, contents)
-    mv(temporary, path; force = true)
+    mktemp(dirname(abspath(path))) do temporary, io
+        write(io, contents)
+        close(io)
+        # A filesystem rename replaces files atomically and refuses directories.
+        # Julia 1.10's mv(force=true) removes the destination recursively.
+        err = ccall(:jl_fs_rename, Int32, (Cstring, Cstring), temporary, path)
+        err < 0 && Base.uv_error("rename artifact $(repr(path))", err)
+    end
     return nothing
 end
 
@@ -115,18 +118,18 @@ function _summary_md(result::ExperimentResult)
         push!(
             lines,
             "",
-            "## Outcome aggregates",
+            "## Overlapping outcome windows",
             "",
-            "| horizon | count | total pnl (subunits) | mean pnl | win rate |",
-            "|---|---|---|---|---|",
+            "| horizon | count | mean window PnL (subunits) | positive window fraction |",
+            "|---|---|---|---|",
         )
         for name in sort!(collect(keys(outcomes)))
             aggregate = outcomes[name]
             push!(
                 lines,
-                "| $name | $(aggregate["count"]) | $(aggregate["total_pnl_subunits"]) | " *
-                "$(round(aggregate["mean_pnl_subunits"]; digits = 2)) | " *
-                "$(round(aggregate["win_rate"]; digits = 4)) |",
+                "| $name | $(aggregate["count"]) | " *
+                "$(round(aggregate["mean_window_pnl_subunits"]; digits = 2)) | " *
+                "$(round(aggregate["positive_window_fraction"]; digits = 4)) |",
             )
         end
     end

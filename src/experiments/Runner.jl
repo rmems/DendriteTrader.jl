@@ -90,7 +90,7 @@ function _phase_tags(split::ChronologicalSplit, n::Int)
 end
 
 function _eval_sequences(events, split::ChronologicalSplit, evaluate_on::Symbol)
-    evaluate_on == :all && return Set{Int64}(e.sequence for e in events)
+    evaluate_on == :all && return Set{Int64}(events[i].sequence for i in 1:last(split.test))
     indices = Int[]
     evaluate_on in (:validation_test, :validation) && append!(indices, collect(split.validation))
     evaluate_on == :validation || append!(indices, collect(split.test))
@@ -175,7 +175,8 @@ function _outcome_aggregates(trajectories, horizons)
     for spec in horizons
         outcomes = [
             row["outcome"]["horizons"][spec.name] for
-            row in trajectories if haskey(row["outcome"]["horizons"], spec.name) &&
+            row in trajectories if row["decision"]["evaluated"] &&
+                haskey(row["outcome"]["horizons"], spec.name) &&
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
         isempty(outcomes) && continue
@@ -190,12 +191,8 @@ function _outcome_aggregates(trajectories, horizons)
         ]
         aggregates[spec.name] = Dict{String, Any}(
             "count" => length(pnls),
-            "total_pnl_subunits" => _checked_i64(
-                sum(Int128.(getindex.(outcomes, "paper_pnl_subunits"))),
-                "total pnl",
-            ),
-            "mean_pnl_subunits" => sum(pnls) / length(pnls),
-            "win_rate" => count(>(0), pnls) / length(pnls),
+            "mean_window_pnl_subunits" => sum(pnls) / length(pnls),
+            "positive_window_fraction" => count(>(0), pnls) / length(pnls),
             "mean_adverse_excursion_subunits" =>
                 isempty(maes) ? nothing : sum(maes) / length(maes),
             "mean_favorable_excursion_subunits" =>
@@ -226,10 +223,11 @@ Run one declared experiment end to end:
 5. Emit the trajectory / prediction / SNN rows and the manifest. `run_id` and
    `core_hash` cover the config, dataset and output hashes only — never wall-clock.
 
-Outcome labels are deliberately forward-looking — that is their purpose as a
-supervised dataset — so a row's `outcome` reflects run events after its phase
-boundary. Consumers building train-only sets must honor each row's `phase` tag
-(and ignore `:unused` rows past the test split).
+Full trajectory outcomes can cross phase boundaries. The compact export only
+includes outcome labels that end within the row's phase and only emits action
+targets for evaluated calls. Model forecasts and fitted normalization are
+available only after the training split. The execution replay ends at the last
+test event, so observations beyond the split do not affect fills or valuation.
 
 `policy.name = "external"` requires `decide`; `signal` is an optional callable
 `ctx -> Union{Nothing, AbstractDict}` recorded next to every call. Nested dictionaries use string or symbol keys.
@@ -302,6 +300,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             throw(ArgumentError("`signal` is not accepted for the built-in forecast policy"))
     elseif config.policy == :external
         decide !== nothing || throw(ArgumentError("policy `external` requires a `decide` callable"))
+        Simulation._assert_label_free(decide)
+        signal === nothing || Simulation._assert_label_free(signal)
     elseif config.policy == :none
         decide === nothing || throw(ArgumentError("`decide` is not accepted for policy `none`"))
         signal === nothing || throw(ArgumentError("`signal` is not accepted for policy `none`"))
@@ -352,11 +352,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     calls = TrajectoryCall[]
     function wrapped(ctx::DecisionContext)
         snapshot = config.policy == :external ? deepcopy(ctx.snapshot) : ctx.snapshot
-        forecast = if config.policy == :forecast && ctx.features !== nothing
-            only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
-        else
-            nothing
-        end
+        forecast =
+            if config.policy == :forecast &&
+               ctx.features !== nothing &&
+               ctx.info_sequence > train_hi
+                only(predict!(model, FeatureFrame(FeatureRow[ctx.features]), horizon))
+            else
+                nothing
+            end
         sig = if forecast !== nothing
             _forecast_dict(forecast, String(config.model))
         elseif config.policy == :external && signal !== nothing
@@ -399,7 +402,17 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         fees = config.fees,
         limits = config.limits,
     )
-    result = simulate!(portfolio, session, wrapped; config = sim_config)
+    # End the execution replay at the test boundary. Keep the full input for provenance.
+    execution_session =
+        last(split.test) == n ? session :
+        ReplaySession(events[1:last(split.test)]; policy = session.policy)
+    result = simulate!(portfolio, execution_session, wrapped; config = sim_config)
+    phase_ends = Dict{Symbol, Int}()
+    for (index, point) in enumerate(result.ledger)
+        point.kind == :venue_event || continue
+        phase_ends[phase_by_sequence[point.ref]] = index
+    end
+    phase_ends[:test] = length(result.ledger)
 
     # The simulator increments its decision counter once per wrapped call, so call i
     # pairs with the i-th `:decision` ledger point.
@@ -423,6 +436,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         step = decision_steps[index]
         records = get(records_by_decision, call.decision_id, DecisionRecord[])
         call_phase = phase_by_sequence[call.info_sequence]
+        evaluated =
+            call.info_sequence in eval_set &&
+            config.policy != :none &&
+            (config.policy != :forecast || call.info_sequence > train_hi)
         push!(
             trajectories,
             _trajectory_row(
@@ -433,6 +450,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 config.horizons,
                 step,
                 placeholder_run_id,
+                evaluated,
             ),
         )
         push!(predictions, _prediction_row(call, call_phase, records, placeholder_run_id))
@@ -447,12 +465,15 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 step,
                 normalizer,
                 placeholder_run_id,
+                evaluated,
+                phase_ends[call_phase],
+                call.info_sequence > train_hi,
             ),
         )
     end
 
     # Deterministic identifiers over the deterministic core only. run_id comes from
-    # the inputs and the simulation result hash; the trajectory artifact hash is then
+    # the inputs, recorded signals and the simulation result hash; the trajectory artifact hash is then
     # taken over the final stamped rows (it cannot be a core input itself).
     core_hash = bytes2hex(
         sha256(
@@ -462,6 +483,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "config" => config.source,
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
+                    "signals" => [call.signal for call in calls],
                 ),
             ),
         ),
@@ -480,7 +502,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     # payload, trailing newline included) so the manifest verifies the file.
     trajectory_sha = bytes2hex(sha256(_jsonl(trajectories)))
 
-    metrics = _experiment_metrics(config, result, calls, trajectories, phase, eval_set, run_id)
+    metrics = _experiment_metrics(config, result, calls, trajectories, phase, run_id)
     manifest = _experiment_manifest(
         config,
         session,
@@ -525,7 +547,7 @@ function _count_symbols(values)
     return counts
 end
 
-function _experiment_metrics(config, result, calls, trajectories, phase, eval_set, run_id)
+function _experiment_metrics(config, result, calls, trajectories, phase, run_id)
     statuses = _count_symbols(Symbol(row["outcome"]["status"]) for row in trajectories)
     diagnostics = Dict{String, Any}(
         "diagnostic_zero_latency" => is_zero_latency_diagnostic(result),
@@ -540,7 +562,7 @@ function _experiment_metrics(config, result, calls, trajectories, phase, eval_se
         "events" => length(phase),
         "phases" => _count_symbols(phase),
         "decision_calls" => length(calls),
-        "evaluated_calls" => count(call -> call.info_sequence in eval_set, calls),
+        "evaluated_calls" => count(row -> row["decision"]["evaluated"], trajectories),
         "decision_statuses" => statuses,
         "simulation" => Simulation._metrics_dict(result.metrics),
         "outcomes" => _outcome_aggregates(trajectories, config.horizons),
@@ -625,7 +647,7 @@ function _experiment_manifest(
             "embargo" => split.embargo,
             "evaluate_on" => String(config.evaluate_on),
             "eval_sequences" => sort!(collect(eval_set)),
-            "note" => "indices are event positions; evaluate_on = \"all\" lets the policy act on train, embargo and validation rows as an in-sample diagnostic, and events past the test range are tagged \"unused\"",
+            "note" => "indices are event positions; evaluate_on = \"all\" lets the policy act on train, embargo and validation rows as an in-sample diagnostic, and events past the test range are excluded from execution",
         ),
         "normalization" => normalization,
         "model" => model_dict,
@@ -659,7 +681,7 @@ function _experiment_manifest(
         "artifacts" => Dict{String, Any}(),
         "reproduction" => Dict{String, Any}(
             "command" => "julia --project=. scripts/run_experiment.jl <config.toml> <outdir>",
-            "determinism" => "core_hash covers the config document, dataset hash and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
+            "determinism" => "core_hash covers the config document, dataset hash, recorded signals and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
         ),
         "disclaimer" => "Experimental research output on replayed data. Fills are L2 approximations. Not a production HFT runtime, profit claim or financial advice.",
     )
