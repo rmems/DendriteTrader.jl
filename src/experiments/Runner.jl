@@ -450,12 +450,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
     )
     segment_ends = Dict{Int64, Int}()
-    segment_end = if last(split.test) == n
-        length(result.ledger)
-    else
-        cutoff = events[last(split.test) + 1].exchange_ts_ns
-        findlast(point -> point.ts_ns < cutoff, result.ledger)::Int
-    end
+    final_venue_time = events[last(split.test)].exchange_ts_ns
+    segment_end = findlast(point -> point.ts_ns <= final_venue_time, result.ledger)::Int
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
             segment_end = venue_steps[events[i + 1].sequence] - 1

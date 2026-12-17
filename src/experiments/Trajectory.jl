@@ -79,7 +79,7 @@ function _normalize_intents(output)
     return intents
 end
 
-function _intent_dicts(call::TrajectoryCall, records)
+function _intent_dicts(call::TrajectoryCall, records, orders)
     submits = [r for r in records if r.action == :submit]
     cancels = [r for r in records if r.action == :cancel]
     submit_index = 0
@@ -89,9 +89,15 @@ function _intent_dicts(call::TrajectoryCall, records)
         if intent isa OrderIntent
             submit_index += 1
             record = submit_index <= length(submits) ? submits[submit_index] : nothing
+            order_index =
+                record === nothing ? nothing :
+                findfirst(order -> order.order_id == record.order_id, orders)
+            order = order_index === nothing ? nothing : orders[order_index]
             push!(
                 dicts,
                 Dict{String, Any}(
+                    "venue_status" => order === nothing ? nothing : String(order.status),
+                    "venue_terminal_reason" => order === nothing ? nothing : order.terminal_reason,
                     "action" => "submit",
                     "order_id" => record === nothing ? nothing : record.order_id,
                     "side" => lowercase(string(intent.side)),
@@ -470,7 +476,7 @@ function _trajectory_row(
         "decision" => Dict{String, Any}(
             "evaluated" => evaluated,
             "action" => _decision_action(call),
-            "intents" => _intent_dicts(call, records),
+            "intents" => _intent_dicts(call, records, _decision_orders(view, call.decision_id)),
         ),
         "paper_account" => Dict{String, Any}(
             "cash_subunits" => point.cash_subunits,

@@ -635,7 +635,7 @@ end
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
         @test run1.manifest["reproduction"]["command"] === nothing
-        @test last(run1.snn)["signal"]["marker"] == 1
+        @test first(run1.snn)["signal"]["marker"] == 1
         busy_dir = mkdir(joinpath(dir, "busy"))
         pidfile =
             DendriteTrader.Experiments.mkpidlock(joinpath(busy_dir, ".dendritetrader-write-lock"))

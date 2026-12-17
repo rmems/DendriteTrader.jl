@@ -173,11 +173,11 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     end
     # Avoid racing a concurrent publisher during automatic stale-lock removal.
     return mkpidlock(lock_path; wait = false) do
-        _publish_artifacts(result, dir)
+        _publish_artifacts(result, output)
     end
 end
 
-function _publish_artifacts(result, dir)
+function _publish_artifacts(result, output)
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",
@@ -188,7 +188,7 @@ function _publish_artifacts(result, dir)
         "summary.md" => _summary_md(result),
     )
     for (name, payload) in payloads
-        path = joinpath(dir, name)
+        path = joinpath(output, name)
         _write_atomic(path, payload)
         written[name] = path
     end
@@ -198,7 +198,7 @@ function _publish_artifacts(result, dir)
     # result the caller may still hold.
     manifest = copy(result.manifest)
     manifest["artifacts"] = artifact_hashes
-    manifest_path = joinpath(dir, "manifest.json")
+    manifest_path = joinpath(output, "manifest.json")
     _write_atomic(manifest_path, _canon(manifest) * "\n")
     written["manifest.json"] = manifest_path
     return [written[name] for name in ARTIFACT_FILES]
