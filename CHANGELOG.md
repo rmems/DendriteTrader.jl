@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `walk_forward_splits` can count `embargo` and `max_horizon` in event-sequence
   distance via `row_sequences`, so a horizon declared in events is not under-covered
-  when several rows share one sequence (RM-2220, #110).
+  when several rows share one sequence or rows skip events (RM-2220, #110).
 
 ### Documentation
 
