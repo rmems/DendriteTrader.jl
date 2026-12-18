@@ -19,6 +19,7 @@ using TOML
 using ..DendriteTrader: Buy, Sell, fit!, Simulation
 using ..DendriteTrader.Market:
     MarketEvent,
+    BookDelta,
     BookSnapshot,
     OrderBookState,
     ReplayPolicy,

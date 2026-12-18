@@ -373,6 +373,20 @@ end
         @test result.metrics["forecast_evaluation"]["validation"]["count"] == 2
         @test sum(sum, evaluation["confusion_matrix"]) == evaluation["count"]
         @test 0 <= evaluation["multiclass_brier"] <= 2
+        trade_row = only(filter(row -> row["info_sequence"] == 4, result.trajectories))
+        @test trade_row["market"]["event"] == Dict(
+            "kind" => "trade_print",
+            "aggressor_side" => "buy",
+            "price_ticks" => 102,
+            "size" => 3,
+        )
+        book_row = only(filter(row -> row["info_sequence"] == 1, result.trajectories))
+        @test book_row["market"]["event"] == Dict(
+            "kind" => "book_delta",
+            "side" => "bid",
+            "price_ticks" => 100,
+            "size_delta" => 10,
+        )
         @test manifest["schema"] == "dendritetrader.experiment_manifest.v1"
         @test manifest["paper_only"] === true
         @test manifest["initial_cash_subunits"] == result.simulation.initial_cash_subunits
@@ -426,9 +440,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "59149bd14121a1b6e520aed5a97659726f28637781963b4e2c53559c18743ae6"
+              "a4e1cf89d4f7666e509f2029b1b16debdf607511d5337fdd9fde428d8265aa53"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "8df014b467c0bf55a8b64155d5aaf6a336d4a9ceee819470a62ab0aa250ece22"
+              "8f89edbb030c222a96690b3c08731b4bfc33ac153bfdf3ea097adac4778189c1"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -1055,5 +1069,13 @@ end
         result = run_experiment(load_experiment_config(path); decide)
         @test isempty(result.simulation.orders)
         @test isempty(result.simulation.fills)
+        audit = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
+        @test only(audit["decision"]["phase_blocked_intents"])["side"] == "buy"
+        compact = only(filter(row -> row["sequence_id"] == 16, result.snn))
+        @test compact["decision_target"] === nothing
+        @test isempty(compact["outcome"])
+        hold = run_experiment(load_experiment_config(path); decide = _ -> nothing)
+        @test result.core_hash != hold.core_hash
+        @test result.run_id != hold.run_id
     end
 end

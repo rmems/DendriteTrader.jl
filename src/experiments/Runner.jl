@@ -25,7 +25,35 @@ struct TrajectoryCall
     reported_cash_subunits::Int64
     signal::Union{Nothing, Dict{String, Any}}
     intents::Vector{Union{OrderIntent, CancelIntent}}
+    phase_blocked::Vector{Union{OrderIntent, CancelIntent}}
 end
+
+TrajectoryCall(
+    decision_id,
+    decision_ts_ns,
+    info_sequence,
+    info_exchange_ts_ns,
+    event,
+    snapshot,
+    features,
+    inventory,
+    cash,
+    signal,
+    intents,
+) = TrajectoryCall(
+    decision_id,
+    decision_ts_ns,
+    info_sequence,
+    info_exchange_ts_ns,
+    event,
+    snapshot,
+    features,
+    inventory,
+    cash,
+    signal,
+    intents,
+    Union{OrderIntent, CancelIntent}[],
+)
 
 """
     ExperimentResult
@@ -461,11 +489,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             ctx.decision_ts_ns < phase_deadlines[ctx.info_sequence] ?
             _normalize_intents(decide_fn(policy_context, forecast)) :
             Union{OrderIntent, CancelIntent}[]
-        # A decision made before the boundary must also reach the venue before it.
+        # Record requests that cannot take effect in this phase, but never forward them.
+        blocked = Union{OrderIntent, CancelIntent}[]
         filter!(intents) do intent
             delay =
                 intent isa OrderIntent ? config.latency.order_entry_ns : config.latency.cancel_ns
-            Int128(ctx.decision_ts_ns) + delay < phase_deadlines[ctx.info_sequence]
+            allowed = Int128(ctx.decision_ts_ns) + delay < phase_deadlines[ctx.info_sequence]
+            allowed || push!(blocked, intent)
+            allowed
         end
         push!(
             calls,
@@ -481,6 +512,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 ctx.reported_cash_subunits,
                 sig,
                 intents,
+                blocked,
             ),
         )
         return intents
@@ -589,6 +621,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
                     "signals" => [call.signal for call in calls],
+                    "phase_blocked" => [
+                        Dict(
+                            "decision_id" => call.decision_id,
+                            "intents" => _blocked_intents(call),
+                        ) for call in calls if !isempty(call.phase_blocked)
+                    ],
                 ),
             ),
         ),
@@ -934,7 +972,7 @@ function _experiment_manifest(
                 config.policy == :external ?
                 "Use run_experiment with the original decide and optional signal callbacks." :
                 nothing,
-            "determinism" => "core_hash covers the config document, dataset hash, effective outcome horizons, recorded signals and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
+            "determinism" => "core_hash covers the config document, dataset hash, effective outcome horizons, recorded signals, phase-blocked requests and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
         ),
         "disclaimer" => "Experimental research output on replayed data. Fills are L2 approximations. Not a production HFT runtime, profit claim or financial advice.",
     )

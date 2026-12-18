@@ -52,6 +52,20 @@ function _market_dict(call::TrajectoryCall)
         "exchange_ts_ns" => call.event.exchange_ts_ns,
         "receive_ts_ns" => call.event.receive_ts_ns,
         "sequence" => call.event.sequence,
+        "event" =>
+            call.event isa BookDelta ?
+            Dict(
+                "kind" => "book_delta",
+                "side" => lowercase(string(call.event.side)),
+                "price_ticks" => call.event.price_ticks,
+                "size_delta" => call.event.size_delta,
+            ) :
+            Dict(
+                "kind" => "trade_print",
+                "aggressor_side" => lowercase(string(call.event.aggressor_side)),
+                "price_ticks" => call.event.price_ticks,
+                "size" => call.event.size,
+            ),
         "best_bid_ticks" => bid,
         "best_ask_ticks" => ask,
         "spread_ticks" => bid === nothing || ask === nothing ? nothing : ask - bid,
@@ -77,6 +91,23 @@ function _normalize_intents(output)
         push!(intents, intent)
     end
     return intents
+end
+
+function _blocked_intents(call::TrajectoryCall)
+    return [
+        intent isa OrderIntent ?
+        Dict(
+            "action" => "submit",
+            "side" => lowercase(string(intent.side)),
+            "qty_lots" => intent.qty_lots,
+            "limit_price_ticks" => intent.limit_price_ticks,
+            "time_in_force" => String(intent.time_in_force),
+            "post_only" => intent.post_only,
+            "tag" => intent.tag,
+            "reason" => "phase_deadline",
+        ) : Dict("action" => "cancel", "order_id" => intent.order_id, "reason" => "phase_deadline")
+        for intent in call.phase_blocked
+    ]
 end
 
 function _intent_dicts(call::TrajectoryCall, records, orders)
@@ -496,6 +527,7 @@ function _trajectory_row(
             "evaluated" => evaluated,
             "action" => _decision_action(call),
             "intents" => _intent_dicts(call, records, _decision_orders(view, call.decision_id)),
+            "phase_blocked_intents" => _blocked_intents(call),
         ),
         "paper_account" => Dict{String, Any}(
             "cash_subunits" => point.cash_subunits,
@@ -568,7 +600,7 @@ function _snn_row(
     phase_end,
     normalization_available,
 )
-    evaluated = evaluated && observed_in_phase
+    evaluated = evaluated && observed_in_phase && isempty(call.phase_blocked)
     target = evaluated ? _snn_decision_target(call) : nothing
     accepted = isempty(call.intents) || any(r -> r.accepted, records)
     submits = any(i -> i isa OrderIntent, call.intents)
