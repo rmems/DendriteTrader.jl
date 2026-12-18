@@ -1588,6 +1588,22 @@ end
     end
 end
 
+@testset "mixed recorded feed delay is diagnostic" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        events = _exp_events()
+        lines = [
+            i == 19 ?
+            replace(_exp_event_json(e), "\"receive_ts_ns\":1910" => "\"receive_ts_ns\":1900") :
+            _exp_event_json(e) for (i, e) in enumerate(events)
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        result = run_experiment(load_experiment_config(path))
+        @test "recorded_feed_delay_ns" in result.metrics["diagnostics"]["zero_latency_components"]
+        @test result.manifest["diagnostics"]["diagnostic_zero_latency"] === true
+    end
+end
+
 @testset "comparison detects changed execution assumptions" begin
     mktempdir() do dir
         result = run_experiment(load_experiment_config(_exp_config(dir)))

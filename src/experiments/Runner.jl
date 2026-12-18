@@ -842,7 +842,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             split.test,
         )
     if config.feed isa ReceiveTimestampFeed && any(evaluated_ranges) do range
-        !isempty(range) && all(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, range)
+        any(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, range)
     end
         for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
             push!(diagnostic["zero_latency_components"], "recorded_feed_delay_ns")
