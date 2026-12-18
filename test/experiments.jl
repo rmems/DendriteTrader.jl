@@ -299,6 +299,10 @@ end
         fills = result.simulation.fills
         @test !isempty(fills)
         for row in result.trajectories
+            expected = [f for f in fills if f.decision_id == row["decision_id"]]
+            @test Set(f["fill_id"] for f in row["fills"]) == Set(f.fill_id for f in expected)
+        end
+        for row in result.trajectories
             horizons = row["outcome"]["horizons"]
             isempty(horizons) && continue
             session_end = horizons["session_end"]
@@ -600,9 +604,22 @@ end
         write(joinpath(dir, "Manifest.toml"), "")
         manifest = joinpath(dir, "Custom.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
-        @test provenance(project) == (Dict("Example" => "1.2.3"), bytes2hex(sha256(read(manifest))))
+        @test provenance(project) == (
+            Dict("Example" => [Dict("uuid" => nothing, "version" => "1.2.3")]),
+            bytes2hex(sha256(read(manifest))),
+        )
         write(manifest, "[[Example]]\nversion = \"2.0.0\"\n")
-        @test provenance(project) == (Dict("Example" => "2.0.0"), bytes2hex(sha256(read(manifest))))
+        @test provenance(project) == (
+            Dict("Example" => [Dict("uuid" => nothing, "version" => "2.0.0")]),
+            bytes2hex(sha256(read(manifest))),
+        )
+        write(
+            manifest,
+            "[[deps.Example]]\nuuid = \"a\"\nversion = \"1\"\n[[deps.Example]]\nuuid = \"b\"\nversion = \"2\"\n",
+        )
+        deps, _ = provenance(project)
+        @test deps["Example"] ==
+              [Dict("uuid" => "a", "version" => "1"), Dict("uuid" => "b", "version" => "2")]
     end
 end
 
@@ -679,5 +696,85 @@ end
         evaluation = result.metrics["forecast_evaluation"]["test"]
         @test evaluation["count"] == 2
         @test sum(sum, evaluation["confusion_matrix"]) == 2
+    end
+end
+
+@testset "input identities and bounded session-end rewards" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        config_path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            splits,
+            outcomes = "",
+        )
+        config = load_experiment_config(config_path)
+        buy_once =
+            ctx ->
+                ctx.info_sequence == 19 ?
+                OrderIntent(Buy, 1, first(first(ctx.snapshot.asks)); time_in_force = :ioc) : nothing
+        result = run_experiment(config; decide = buy_once)
+        @test length(result.simulation.fills) > 0
+        row = only(filter(row -> row["sequence_id"] == 19, result.snn))
+        @test haskey(row["outcome"], "session_end")
+        @test row["outcome"]["session_end"] !== nothing
+        @test last(result.simulation.ledger).ts_ns > result.session.events[22].exchange_ts_ns
+        @test last(result.simulation.ledger).ts_ns < result.session.events[23].exchange_ts_ns
+
+        # Both names were actually read. Hardlinks exercise file identity without
+        # requiring symlink privileges on Windows.
+        output = mkdir(joinpath(dir, "out"))
+        hardlink(config_path, joinpath(output, "metrics.json"))
+        before = read(config_path)
+        @test_throws ArgumentError write_artifacts(result, output)
+        @test read(config_path) == before
+        @test readdir(output) == ["metrics.json"]
+
+        # Capture remains tied to the original inode when the source name rotates.
+        rm(joinpath(output, "metrics.json"))
+        hardlink(config.session_path, joinpath(output, "trajectory.jsonl"))
+        old_data = read(config.session_path)
+        mv(config.session_path, joinpath(dir, "old-session.jsonl"))
+        write(config.session_path, old_data)
+        @test_throws ArgumentError write_artifacts(result, output)
+        @test read(joinpath(output, "trajectory.jsonl")) == old_data
+        @test readdir(output) == ["trajectory.jsonl"]
+    end
+end
+
+@testset "effective horizons belong to the run identity" begin
+    mktempdir() do dir
+        config = load_experiment_config(_exp_config(dir))
+        first_run = run_experiment(config)
+        push!(config.horizons, OutcomeHorizonSpec("later", :events; n = 4))
+        second_run = run_experiment(config)
+        @test first_run.run_id != second_run.run_id
+        @test !any(h -> h["name"] == "later", first_run.manifest["effective_outcome_horizons"])
+        @test any(h -> h["name"] == "later", second_run.manifest["effective_outcome_horizons"])
+        @test length(first_run.config.horizons) + 1 == length(second_run.config.horizons)
+    end
+end
+
+@testset "held-out experiment comparison" begin
+    mktempdir() do dir
+        config = load_experiment_config(_exp_config(dir))
+        baseline = run_experiment(config)
+        stationary_config = load_experiment_config(
+            _exp_config(
+                dir;
+                policy = replace(_EXP_POLICY, "model = \"imbalance\"" => "model = \"stationary\""),
+            ),
+        )
+        stationary = run_experiment(stationary_config)
+        table = compare_experiments([baseline, stationary])
+        @test length(table) == 2
+        @test table[1]["forecast_evaluation"]["count"] > 0
+        @test table[2]["forecast_evaluation"]["count"] > 0
+        @test [entry["model"] for entry in table] == ["imbalance", "stationary"]
+        @test_throws ArgumentError compare_experiments(ExperimentResult[])
+        different = load_experiment_config(
+            _exp_config(dir; splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")),
+        )
+        @test_throws ArgumentError compare_experiments([baseline, run_experiment(different)])
     end
 end

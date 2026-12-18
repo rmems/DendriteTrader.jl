@@ -75,6 +75,8 @@ struct ExperimentConfig
     horizons::Vector{OutcomeHorizonSpec}
     source::Dict{String, Any}
     source_path::String
+    source_resolved_path::String
+    source_identity::Tuple{UInt64, UInt64}
 end
 
 # ── TOML validation helpers ──────────────────────────────────────────────────
@@ -173,6 +175,17 @@ function _horizon_spec(table, index::Int)
     )
 end
 
+# Open the resolved path so the captured identity belongs to the bytes read.
+function _read_experiment_input(path::AbstractString)
+    resolved = realpath(path)
+    return open(resolved, "r") do io
+        info = stat(io)
+        (info.device != 0 && info.inode != 0) ||
+            throw(ArgumentError("cannot identify experiment input $(resolved)"))
+        (read(io), resolved, (UInt64(info.device), UInt64(info.inode)))
+    end
+end
+
 """
     load_experiment_config(path) -> ExperimentConfig
 
@@ -186,7 +199,8 @@ least the declared forecast horizon.
 function load_experiment_config(path::AbstractString)
     lowercase(splitext(path)[2]) == ".toml" ||
         throw(ArgumentError("experiment configuration must be a .toml file, got $(repr(path))"))
-    config = TOML.parsefile(path)
+    raw_config, source_resolved_path, source_identity = _read_experiment_input(path)
+    config = TOML.parse(String(raw_config))
     config isa AbstractDict ||
         throw(ArgumentError("experiment configuration root must be a mapping"))
     _check_keys(
@@ -456,5 +470,7 @@ function load_experiment_config(path::AbstractString)
         outcome_specs,
         config,
         String(path),
+        source_resolved_path,
+        source_identity,
     )
 end

@@ -301,7 +301,7 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
         return view.venue_indices[seen + spec.n]
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
-        cutoff > ledger[last(view.venue_indices)].ts_ns && return nothing
+        cutoff > last(ledger).ts_ns && return nothing
         lo, hi = decision_step + 1, length(ledger)
         while lo < hi
             mid = lo + (hi - lo) ÷ 2
@@ -355,10 +355,13 @@ function _horizon_outcome(
     view::_OutcomeView,
     spec::OutcomeHorizonSpec,
     decision_step::Int,
-    decision_id::Int64,
+    decision_id::Int64;
+    session_end_step::Union{Nothing, Int} = nothing,
 )
     ledger = view.ledger
-    resolved = if spec.kind == :close && iszero(ledger[decision_step].inventory_lots)
+    resolved = if spec.kind == :session_end && session_end_step !== nothing
+        session_end_step
+    elseif spec.kind == :close && iszero(ledger[decision_step].inventory_lots)
         fills = _decision_fills(view, decision_id)
         if isempty(fills)
             nothing
@@ -501,6 +504,18 @@ function _trajectory_row(
             "reported_inventory_lots" => call.reported_inventory_lots,
             "reported_cash_subunits" => call.reported_cash_subunits,
         ),
+        "fills" => [
+            Dict(
+                "fill_id" => f.fill_id,
+                "order_id" => f.order_id,
+                "exchange_ts_ns" => f.exchange_ts_ns,
+                "price_ticks" => f.price_ticks,
+                "qty_lots" => f.qty_lots,
+                "fee_subunits" => f.fee_subunits,
+                "side" => lowercase(string(f.side)),
+                "liquidity" => String(f.liquidity),
+            ) for (f, _) in _decision_fills(view, call.decision_id)
+        ],
         "outcome" => _outcome_dict(call, records, view, horizons, decision_step),
     )
 end
@@ -552,25 +567,32 @@ function _snn_row(
     accepted = isempty(call.intents) || any(r -> r.accepted, records)
     submits = any(i -> i isa OrderIntent, call.intents)
     raw_features = call.features === nothing ? nothing : _feature_vector(call.features)
-    features = nothing
-    if call.features !== nothing && normalizer.fitted && normalization_available
-        frame = FeatureFrame(FeatureRow[call.features])
-        transform!(normalizer, frame)
-        features = _feature_vector(only(frame))
-    end
     offline_features = nothing
     if call.features !== nothing && normalizer.fitted
         frame = FeatureFrame(FeatureRow[call.features])
         transform!(normalizer, frame)
         offline_features = _feature_vector(only(frame))
     end
+    features =
+        normalization_available && offline_features !== nothing ? copy(offline_features) : nothing
     outcomes = Dict{String, Any}()
     if evaluated && accepted && (submits || !any(i -> i isa CancelIntent, call.intents))
         for spec in horizons
-            outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
+            outcome = _horizon_outcome(
+                view,
+                spec,
+                decision_step,
+                call.decision_id;
+                session_end_step = phase == :test ? phase_end : nothing,
+            )
             # A submission earns a label only when one of its own fills occurred
             # within the window, regardless of how its orders terminate later.
+            covered =
+                spec.kind != :wall_ns ||
+                Int128(view.ledger[decision_step].ts_ns) + spec.ns <=
+                view.ledger[last(view.venue_indices)].ts_ns
             if outcome["end_reason"] == "horizon_reached" &&
+               covered &&
                outcome["end_step"] <= phase_end &&
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]

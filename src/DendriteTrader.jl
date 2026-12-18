@@ -159,7 +159,7 @@ using .Experiments
 
 export ChronologicalSplit, walk_forward_splits, chronological_split
 export OutcomeHorizonSpec, ExperimentConfig, load_experiment_config
-export TrajectoryCall, ExperimentResult, run_experiment, write_artifacts
+export TrajectoryCall, ExperimentResult, run_experiment, write_artifacts, compare_experiments
 
 """
     TradeSignal

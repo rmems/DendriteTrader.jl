@@ -55,6 +55,8 @@ struct ExperimentResult
     run_id::String
     core_hash::String
     dataset_sha256::String
+    dataset_resolved_path::String
+    dataset_identity::Tuple{UInt64, UInt64}
 end
 
 _canon(x) = Simulation.canonical_json(x)
@@ -117,8 +119,12 @@ function _dependency_provenance(project = Base.active_project())
     deps = try
         parsed = TOML.parse(String(bytes))
         Dict{String, Any}(
-            name => get(first(entries), "version", nothing) for
-            (name, entries) in get(parsed, "deps", parsed) if
+            name => [
+                Dict(
+                    "uuid" => get(entry, "uuid", nothing),
+                    "version" => get(entry, "version", nothing),
+                ) for entry in entries
+            ] for (name, entries) in get(parsed, "deps", parsed) if
             entries isa AbstractVector && !isempty(entries)
         )
     catch
@@ -149,8 +155,12 @@ end
 _signal_payload(value) = throw(ArgumentError("unsupported signal value type $(typeof(value))"))
 
 function _code_provenance()
-    commit = _git("rev-parse", "HEAD")
-    dirty = _git("status", "--porcelain")
+    root = realpath(dirname(dirname(@__DIR__)))
+    git_root = _git("rev-parse", "--show-toplevel")
+    matching_root =
+        git_root !== nothing && ispath(git_root) && Base.Filesystem.samefile(root, git_root)
+    commit = matching_root ? _git("rev-parse", "HEAD") : nothing
+    dirty = matching_root ? _git("status", "--porcelain") : nothing
     version = Base.pkgversion(parentmodule(@__MODULE__))
     deps, manifest_sha = _dependency_provenance()
     return Dict{String, Any}(
@@ -242,7 +252,8 @@ and `checkpoint` fields are recorded in the manifest. Built-in
 policies do not accept `decide`/`signal`.
 """
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
-    raw = read(config.session_path)
+    config = deepcopy(config)
+    raw, dataset_resolved_path, dataset_identity = _read_experiment_input(config.session_path)
     dataset_sha = bytes2hex(sha256(raw))
     if config.session_sha256 !== nothing && config.session_sha256 != dataset_sha
         throw(
@@ -269,6 +280,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     if last(split.test) < n &&
        events[last(split.test)].exchange_ts_ns == events[last(split.test) + 1].exchange_ts_ns
         throw(ArgumentError("the test cutoff splits a venue timestamp"))
+    end
+    for (left, right) in ((split.train, split.validation), (split.validation, split.test))
+        events[last(left)].exchange_ts_ns < events[first(right)].exchange_ts_ns ||
+            throw(ArgumentError("train, validation and test must have distinct timestamps"))
     end
     phase = _phase_tags(split, n)
     phase_by_sequence = Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:n)
@@ -450,10 +465,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
     )
     segment_ends = Dict{Int64, Int}()
-    final_venue_time = events[last(split.test)].exchange_ts_ns
     segment_end =
         last(split.test) == n ? length(result.ledger) :
-        findlast(point -> point.ts_ns <= final_venue_time, result.ledger)::Int
+        findlast(
+            point -> point.ts_ns < events[last(split.test) + 1].exchange_ts_ns,
+            result.ledger,
+        )::Int
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
             segment_end = venue_steps[events[i + 1].sequence] - 1
@@ -529,6 +546,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 Dict{String, Any}(
                     "schema" => EXPERIMENT_CONFIG_SCHEMA,
                     "config" => config.source,
+                    "outcome_horizons" => _effective_horizons(config.horizons),
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
                     "signals" => [call.signal for call in calls],
@@ -585,7 +603,62 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         core_hash,
         dataset_sha,
+        dataset_resolved_path,
+        dataset_identity,
     )
+end
+
+_effective_horizons(horizons) = [
+    Dict("name" => spec.name, "kind" => String(spec.kind), "n" => spec.n, "ns" => spec.ns) for
+    spec in horizons
+]
+
+"""
+    compare_experiments(results)
+
+Compare independently run test-only policies using identical replay bytes, split,
+account, latency, execution assumptions, seeds and horizon definitions. Returns
+each run's test forecast scores and paper simulation metrics. External and neural
+policies may participate through the external callback interface. Missing forecast
+scores are represented by `nothing`.
+"""
+function compare_experiments(results::AbstractVector{ExperimentResult})
+    isempty(results) && throw(ArgumentError("at least one experiment is required"))
+    function comparison_contract(result)
+        config = deepcopy(result.config.source)
+        delete!(config, "name")
+        delete!(config, "policy")
+        if haskey(config, "data")
+            delete!(config["data"], "session")
+        end
+        return _canon(
+            Dict(
+                "dataset" => result.dataset_sha256,
+                "experiment" => config,
+                "horizon_events" => result.config.horizon_events,
+                "label_threshold_ticks" => result.config.label_threshold_ticks,
+                "outcomes" => _effective_horizons(result.config.horizons),
+            ),
+        )
+    end
+    all(r -> r.config.evaluate_on == :test, results) ||
+        throw(ArgumentError("comparisons require test-only evaluation"))
+    reference = comparison_contract(first(results))
+    all(r -> comparison_contract(r) == reference, results) ||
+        throw(ArgumentError("experiment inputs and evaluation assumptions must match"))
+    return [
+        Dict(
+            "run_id" => r.run_id,
+            "policy" => String(r.config.policy),
+            "model" => r.config.model === nothing ? nothing : String(r.config.model),
+            "signal_sources" => r.manifest["policy"]["signal_sources"],
+            "simulation" => deepcopy(r.metrics["simulation"]),
+            "forecast_evaluation" =>
+                r.metrics["forecast_evaluation"] === nothing ? nothing :
+                deepcopy(r.metrics["forecast_evaluation"]["test"]),
+            "test_outcomes" => deepcopy(r.metrics["outcomes"]),
+        ) for r in results
+    ]
 end
 
 function _count_symbols(values)
@@ -793,6 +866,7 @@ function _experiment_manifest(
             "simulation_result" => result.result_hash,
             "trajectory_sha256" => trajectory_sha,
         ),
+        "effective_outcome_horizons" => _effective_horizons(config.horizons),
         "artifacts" => Dict{String, Any}(),
         "reproduction" => Dict{String, Any}(
             "command" =>
@@ -802,7 +876,7 @@ function _experiment_manifest(
                 config.policy == :external ?
                 "Use run_experiment with the original decide and optional signal callbacks." :
                 nothing,
-            "determinism" => "core_hash covers the config document, dataset hash, recorded signals and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
+            "determinism" => "core_hash covers the config document, dataset hash, effective outcome horizons, recorded signals and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
         ),
         "disclaimer" => "Experimental research output on replayed data. Fills are L2 approximations. Not a production HFT runtime, profit claim or financial advice.",
     )

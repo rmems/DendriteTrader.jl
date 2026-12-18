@@ -162,14 +162,26 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
     output = realpath(dir)
     lock_path = joinpath(output, ".dendritetrader-write-lock")
-    input = realpath(result.config.session_path)
+    inputs = (
+        (result.config.source_resolved_path, result.config.source_identity),
+        (result.dataset_resolved_path, result.dataset_identity),
+    )
     for name in (ARTIFACT_FILES..., basename(lock_path))
         destination = joinpath(output, name)
         candidate = ispath(destination) ? realpath(destination) : destination
-        same_path = Sys.iswindows() ? lowercase(candidate) == lowercase(input) : candidate == input
-        aliases_input = ispath(destination) && Base.Filesystem.samefile(input, destination)
-        (same_path || aliases_input) &&
-            throw(ArgumentError("artifact destination overlaps replay input: $(destination)"))
+        for (input, identity) in inputs
+            same_path =
+                Sys.iswindows() ? lowercase(candidate) == lowercase(input) : candidate == input
+            aliases_input = if ispath(destination)
+                info = stat(destination)
+                (UInt64(info.device), UInt64(info.inode)) == identity
+            else
+                false
+            end
+            (same_path || aliases_input) && throw(
+                ArgumentError("artifact destination overlaps experiment input: $(destination)"),
+            )
+        end
     end
     # Avoid racing a concurrent publisher during automatic stale-lock removal.
     return mkpidlock(lock_path; wait = false) do

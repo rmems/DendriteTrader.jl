@@ -244,7 +244,13 @@ paper PnL. The offline normalized field uses the complete training fit and is in
 not run and uses `cancel` for cancellation-only calls. Its outcomes only include
 completed windows that end within the row's contiguous phase segment. Full trajectory outcomes can cross phase
 boundaries. Horizon aggregates summarize overlapping windows. The simulation
-metrics report run-level PnL. The manifest records code provenance (including
+metrics report run-level PnL. `compare_experiments` compares independently
+produced test-only runs after checking their shared data, split, risk, execution,
+seed and horizon assumptions. A neural candidate can be supplied through the
+external-policy callbacks; only qualified candidates should be compared.
+Forecast scores include the multiclass Brier score and per-class error rates,
+with validation and test reported separately. Overlapping window statistics are
+not trade win rates. The manifest records code provenance (including
 resolved dependency versions), dataset and result hashes, seeds,
 split boundaries, normalization parameters, assumptions and diagnostic flags
 (zero-latency, zero-cost); `run_id` and `core_hash` cover only the deterministic
