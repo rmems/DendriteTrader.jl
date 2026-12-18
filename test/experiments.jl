@@ -436,14 +436,16 @@ end
         end
         # The manifest's trajectory hash covers the exact file bytes, and the
         # result object is not mutated by the write.
+        @test DendriteTrader.Experiments._jsonl_digest(result.trajectories) ==
+              bytes2hex(sha256(DendriteTrader.Experiments._jsonl(result.trajectories)))
         @test written["hashes"]["trajectory_sha256"] ==
               bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl"))))
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "b5aa35dab85fb0d2b454390edbaee5108ad7d9f077650c12c16b0db58f642697"
+              "2f381ae74e81f09318e8e68e5611a549245f5160f470d9f53542952a070edc5d"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "938d68f6058d72abc94e1c10ffd504a1c740ba35aff62899476a5ec3dba94d83"
+              "4a09fb1d4248f1959f20b78f51d2f266d2c754b92c7fc34635ab078e20eb7df8"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")

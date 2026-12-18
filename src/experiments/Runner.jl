@@ -93,6 +93,15 @@ end
 
 _canon(x) = Simulation.canonical_json(x)
 
+function _jsonl_digest(rows)
+    ctx = SHA.SHA2_256_CTX()
+    for row in rows
+        SHA.update!(ctx, codeunits(_canon(row)))
+        SHA.update!(ctx, UInt8[0x0a])
+    end
+    return bytes2hex(SHA.digest!(ctx))
+end
+
 function _build_model(config::ExperimentConfig)
     config.model === nothing && return nothing
     config.model == :stationary && return StationaryModel()
@@ -773,9 +782,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
                     "signals" => [call.signal for call in calls],
-                    "trajectory_unstamped" => trajectories,
-                    "compact_unstamped" => snn,
-                    "predictions_unstamped" => predictions,
+                    "trajectory_unstamped_sha256" => _jsonl_digest(trajectories),
+                    "compact_unstamped_sha256" => _jsonl_digest(snn),
+                    "predictions_unstamped_sha256" => _jsonl_digest(predictions),
                     "phase_blocked" => [
                         Dict(
                             "decision_id" => call.decision_id,
