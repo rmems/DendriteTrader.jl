@@ -835,6 +835,8 @@ end
         @test table[2]["forecast_evaluation"]["count"] > 0
         @test table[1]["diagnostics"] == baseline.metrics["diagnostics"]
         @test haskey(table[1]["diagnostics"], "diagnostic_zero_cost")
+        @test table[1]["test_outcomes"] == baseline.metrics["outcomes"]["test"]
+        @test haskey(baseline.metrics["outcomes"], "validation")
         @test [entry["model"] for entry in table] == ["imbalance", "stationary"]
         path = _exp_config(dir)
         digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
@@ -913,6 +915,14 @@ end
     @test aggregate["count"] == 1
     @test aggregate["mean_window_pnl_subunits"] == 10
     @test aggregate["session_end_fallbacks"] == 1
+    validation = row("horizon_reached", 10)
+    validation["phase"] = "validation"
+    test = row("horizon_reached", 20)
+    grouped = DendriteTrader.Experiments._outcomes_by_phase([validation, test], [spec], [3, 3])
+    test["outcome"]["horizons"]["events"]["paper_pnl_subunits"] = -200
+    changed = DendriteTrader.Experiments._outcomes_by_phase([validation, test], [spec], [3, 3])
+    @test grouped["validation"] == changed["validation"]
+    @test grouped["test"] != changed["test"]
     @test isempty(
         DendriteTrader.Experiments._outcome_aggregates([row("horizon_reached", 10)], [spec], [2]),
     )

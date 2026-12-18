@@ -703,7 +703,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "forecast_evaluation" =>
                 r.metrics["forecast_evaluation"] === nothing ? nothing :
                 deepcopy(r.metrics["forecast_evaluation"]["test"]),
-            "test_outcomes" => deepcopy(r.metrics["outcomes"]),
+            "test_outcomes" => deepcopy(r.metrics["outcomes"]["test"]),
         ) for r in results
     ]
 end
@@ -770,6 +770,16 @@ function _forecast_metrics(config, snapshots, phase, calls)
     return results
 end
 
+function _outcomes_by_phase(trajectories, horizons, phase_ends)
+    return Dict(
+        phase_name => _outcome_aggregates(
+            trajectories[findall(row -> row["phase"] == phase_name, trajectories)],
+            horizons,
+            phase_ends[findall(row -> row["phase"] == phase_name, trajectories)],
+        ) for phase_name in ("validation", "test")
+    )
+end
+
 function _experiment_metrics(config, result, calls, trajectories, phase, run_id, phase_ends)
     statuses = _count_symbols(Symbol(row["outcome"]["status"]) for row in trajectories)
     diagnostics = Dict{String, Any}(
@@ -788,7 +798,7 @@ function _experiment_metrics(config, result, calls, trajectories, phase, run_id,
         "evaluated_calls" => count(row -> row["decision"]["evaluated"], trajectories),
         "decision_statuses" => statuses,
         "simulation" => Simulation._metrics_dict(result.metrics),
-        "outcomes" => _outcome_aggregates(trajectories, config.horizons, phase_ends),
+        "outcomes" => _outcomes_by_phase(trajectories, config.horizons, phase_ends),
         "reconciliation_errors" => reconciliation_errors(result),
         "diagnostics" => diagnostics,
     )

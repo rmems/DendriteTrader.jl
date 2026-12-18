@@ -114,20 +114,20 @@ function _summary_md(result::ExperimentResult)
         ],
     )
     outcomes = result.metrics["outcomes"]
-    if !isempty(outcomes)
+    if any(!isempty, values(outcomes))
         push!(
             lines,
             "",
             "## Overlapping outcome windows",
             "",
-            "| horizon | count | mean window PnL (subunits) | positive window fraction |",
-            "|---|---|---|---|",
+            "| phase | horizon | count | mean window PnL (subunits) | positive window fraction |",
+            "|---|---|---|---|---|",
         )
-        for name in sort!(collect(keys(outcomes)))
-            aggregate = outcomes[name]
+        for phase in ("validation", "test"), name in sort!(collect(keys(outcomes[phase])))
+            aggregate = outcomes[phase][name]
             push!(
                 lines,
-                "| $name | $(aggregate["count"]) | " *
+                "| $phase | $name | $(aggregate["count"]) | " *
                 "$(aggregate["mean_window_pnl_subunits"] === nothing ? "n/a" : round(aggregate["mean_window_pnl_subunits"]; digits = 2)) | " *
                 "$(aggregate["positive_window_fraction"] === nothing ? "n/a" : round(aggregate["positive_window_fraction"]; digits = 4)) |",
             )
