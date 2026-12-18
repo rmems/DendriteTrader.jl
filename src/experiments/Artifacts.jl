@@ -128,8 +128,8 @@ function _summary_md(result::ExperimentResult)
             push!(
                 lines,
                 "| $name | $(aggregate["count"]) | " *
-                "$(round(aggregate["mean_window_pnl_subunits"]; digits = 2)) | " *
-                "$(round(aggregate["positive_window_fraction"]; digits = 4)) |",
+                "$(aggregate["mean_window_pnl_subunits"] === nothing ? "n/a" : round(aggregate["mean_window_pnl_subunits"]; digits = 2)) | " *
+                "$(aggregate["positive_window_fraction"] === nothing ? "n/a" : round(aggregate["positive_window_fraction"]; digits = 4)) |",
             )
         end
     end

@@ -579,6 +579,7 @@ function _snn_row(
     features =
         normalization_available && offline_features !== nothing ? copy(offline_features) : nothing
     outcomes = Dict{String, Any}()
+    outcome_end_ts_ns = Dict{String, Any}()
     if evaluated && accepted && (submits || !any(i -> i isa CancelIntent, call.intents))
         for spec in horizons
             outcome = _horizon_outcome(
@@ -599,6 +600,7 @@ function _snn_row(
                outcome["end_step"] <= phase_end &&
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
+                outcome_end_ts_ns[spec.name] = outcome["end_ts_ns"]
             end
         end
     end
@@ -616,6 +618,7 @@ function _snn_row(
         "signal" => observed_in_phase ? call.signal : nothing,
         "decision_target" => target,
         "outcome" => outcomes,
+        "outcome_end_ts_ns" => outcome_end_ts_ns,
     )
 end
 

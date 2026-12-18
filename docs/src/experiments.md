@@ -245,7 +245,9 @@ not run and uses `cancel` for cancellation-only calls. Its outcomes only include
 completed windows that end within the row's contiguous phase segment. For a
 wall-clock reward, market replay must cover its deadline. The full trajectory
 also reports later ledger endpoints, such as order expiry, without assuming
-market data exists beyond the final venue event. Full trajectory outcomes can cross phase
+market data exists beyond the final venue event. The compact `outcome_end_ts_ns`
+field records the sampled endpoint for each reward, including wall-clock windows
+resolved at the first ledger step after the requested deadline. Full trajectory outcomes can cross phase
 boundaries. Horizon aggregates summarize overlapping windows. The simulation
 metrics report run-level PnL. `compare_experiments` compares independently
 produced test-only runs after checking their shared data, split, risk, execution,

@@ -583,6 +583,23 @@ end
               (minimum(prices), maximum(prices), dd, length(prices))
     end
 
+    # A pending order fills after an unrelated close, then stays open.
+    intent = OrderIntent(Buy, 1, 100)
+    order = PaperOrder(7, 1, intent, 1, 10, 10, 20, :filled, 0, 1, 0, 0, 1, false, 30, "filled")
+    entry_fill = Fill("fill-7", 7, 1, Buy, 100, 1, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+    pending = [
+        lp(1, 2; equity = 100),
+        lp(2, 0; equity = 100),
+        lp(3, 1; equity = 100),
+        lp(4, 1; equity = 100),
+    ]
+    v = ex._outcome_view(pending, [entry_fill], [order], Dict{String, Int64}())
+    @test ex._horizon_outcome(v, close_spec, 1, Int64(1))["end_reason"] == "session_end_fallback"
+    closed = [pending; lp(5, 0; equity = 100)]
+    v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
+    @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
+    @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_reason"] == "horizon_reached"
+
     # Split sizes that do not cover the session leave an "unused" tail rather
     # than mislabeled embargo events.
     split =
@@ -820,4 +837,32 @@ end
         config = load_experiment_config(_exp_config(dir; risk = "max_order_lots = 2"))
         @test_throws ArgumentError run_experiment(config)
     end
+end
+
+@testset "completed horizon averages exclude fallbacks" begin
+    spec = OutcomeHorizonSpec("events", :events; n = 3)
+    row(reason, pnl) = Dict(
+        "phase" => "test",
+        "decision" => Dict("evaluated" => true),
+        "outcome" => Dict(
+            "horizons" => Dict(
+                "events" => Dict(
+                    "paper_pnl_subunits" => pnl,
+                    "max_adverse_excursion_subunits" => nothing,
+                    "max_favorable_excursion_subunits" => nothing,
+                    "end_reason" => reason,
+                ),
+            ),
+        ),
+    )
+    aggregate = DendriteTrader.Experiments._outcome_aggregates(
+        [row("horizon_reached", 10), row("session_end_fallback", -100)],
+        [spec],
+    )["events"]
+    @test aggregate["count"] == 1
+    @test aggregate["mean_window_pnl_subunits"] == 10
+    @test aggregate["session_end_fallbacks"] == 1
+    only_fallback =
+        DendriteTrader.Experiments._outcome_aggregates([row("session_end_fallback", -100)], [spec])["events"]
+    @test only_fallback["mean_window_pnl_subunits"] === nothing
 end

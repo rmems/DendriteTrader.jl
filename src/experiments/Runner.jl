@@ -195,6 +195,8 @@ function _outcome_aggregates(trajectories, horizons)
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
         isempty(outcomes) && continue
+        fallback_count = count(o -> o["end_reason"] == "session_end_fallback", outcomes)
+        outcomes = filter(o -> o["end_reason"] == "horizon_reached", outcomes)
         pnls = Float64.(getindex.(outcomes, "paper_pnl_subunits"))
         maes = Float64[
             o["max_adverse_excursion_subunits"] for
@@ -206,14 +208,14 @@ function _outcome_aggregates(trajectories, horizons)
         ]
         aggregates[spec.name] = Dict{String, Any}(
             "count" => length(pnls),
-            "mean_window_pnl_subunits" => sum(pnls) / length(pnls),
-            "positive_window_fraction" => count(>(0), pnls) / length(pnls),
+            "mean_window_pnl_subunits" => isempty(pnls) ? nothing : sum(pnls) / length(pnls),
+            "positive_window_fraction" =>
+                isempty(pnls) ? nothing : count(>(0), pnls) / length(pnls),
             "mean_adverse_excursion_subunits" =>
                 isempty(maes) ? nothing : sum(maes) / length(maes),
             "mean_favorable_excursion_subunits" =>
                 isempty(mfes) ? nothing : sum(mfes) / length(mfes),
-            "session_end_fallbacks" =>
-                count(o -> o["end_reason"] == "session_end_fallback", outcomes),
+            "session_end_fallbacks" => fallback_count,
         )
     end
     return aggregates
