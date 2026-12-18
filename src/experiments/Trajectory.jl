@@ -430,6 +430,17 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
                 hi = mid
             end
         end
+        if ledger[lo].ts_ns == cutoff
+            hi = length(ledger)
+            while lo < hi
+                mid = lo + (hi - lo + 1) ÷ 2
+                if ledger[mid].ts_ns <= cutoff
+                    lo = mid
+                else
+                    hi = mid - 1
+                end
+            end
+        end
         return lo
     elseif spec.kind == :close
         return view.close_after[decision_step]

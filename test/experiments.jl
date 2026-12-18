@@ -600,6 +600,12 @@ end
     short_wall = OutcomeHorizonSpec("short", :wall_ns; ns = 11)
     @test ex._horizon_end_step(outcome_view(ledger), far_wall, 1) === nothing
     @test ex._horizon_end_step(outcome_view(ledger), short_wall, 1) == 3
+    tied = [lp(1, 0), lp(2, 0), lp(2, 0), lp(3, 0)]
+    @test ex._horizon_end_step(
+        outcome_view(tied),
+        OutcomeHorizonSpec("tie", :wall_ns; ns = 10),
+        1,
+    ) == 3
 
     wide_equity = outcome_view([
         lp(i, 0; equity = e) for
@@ -945,6 +951,26 @@ end
         @test haskey(compact, "covered")
         @test !haskey(compact, "uncovered")
         @test result.metrics["outcomes"]["test"]["uncovered"]["uncovered_windows"] == 1
+    end
+end
+
+@testset "wall deadline includes tied activations" begin
+    mktempdir() do dir
+        horizons = "[[outcomes.horizons]]\nname = \"wall\"\nkind = \"wall_ns\"\nns = 40\n"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        write(path, replace(read(path, String), "order_entry_ns = 5" => "order_entry_ns = 40"))
+        decide =
+            ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(row -> row["sequence_id"] == 19, result.snn))
+        @test length(result.simulation.fills) == 1
+        @test haskey(row["outcome"], "wall")
+        @test row["outcome_end_ts_ns"]["wall"] == 1950
     end
 end
 
