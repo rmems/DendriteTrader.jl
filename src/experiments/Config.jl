@@ -365,6 +365,19 @@ function load_experiment_config(path::AbstractString)
             "[policy] `name` must be forecast, none or external, got $(repr(policy_name))",
         ),
     )
+    if policy_name != "forecast"
+        for key in (
+            "threshold",
+            "imbalance_threshold",
+            "ridge",
+            "order_lots",
+            "max_inventory_lots",
+            "label_threshold_ticks",
+        )
+            haskey(policy_table, key) &&
+                throw(ArgumentError("[policy] `$key` applies only when `name` is forecast"))
+        end
+    end
     horizon = _opt_int(policy_table, "horizon_events", "policy", 1)
     _positive(horizon, "policy horizon_events")
     model_name = if haskey(policy_table, "model")

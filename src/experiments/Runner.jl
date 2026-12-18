@@ -276,6 +276,15 @@ function _loaded_dependencies_match(deps)
             entry -> entry["version"] === nothing || string(version) == entry["version"],
             matching,
         ) || return false
+        if !Base.is_stdlib(id) && id.name != "DendriteTrader"
+            tree_hash = try
+                bytes2hex(Pkg.GitTools.tree_hash(dirname(dirname(loaded_path))))
+            catch
+                return false
+            end
+            any(entry -> get(entry, "git_tree_sha1", nothing) == tree_hash, matching) ||
+                return false
+        end
     end
     return true
 end
@@ -1398,12 +1407,14 @@ function _experiment_manifest(
         ),
         "normalization" => normalization,
         "model" => model_dict,
-        "policy" => Dict{String, Any}(
-            "name" => String(config.policy),
-            "signal_sources" => signal_sources,
-            "threshold" => config.threshold,
-            "order_lots" => config.order_lots,
-            "max_inventory_lots" => config.policy_max_inventory_lots,
+        "policy" => merge(
+            Dict{String, Any}("name" => String(config.policy), "signal_sources" => signal_sources),
+            config.policy == :forecast ?
+            Dict{String, Any}(
+                "threshold" => config.threshold,
+                "order_lots" => config.order_lots,
+                "max_inventory_lots" => config.policy_max_inventory_lots,
+            ) : Dict{String, Any}(),
         ),
         "outcome_horizons" => [
             Dict{String, Any}(

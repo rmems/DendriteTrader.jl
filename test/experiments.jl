@@ -185,6 +185,11 @@ end
         @test config.horizons[1].n == 3
         @test config.horizons[2].kind == :close
         @test config.horizons[3].kind == :session_end
+        invalid_external = _exp_config(
+            joinpath(mktempdir(dir));
+            policy = "name = \"external\"\nmax_inventory_lots = 1",
+        )
+        @test_throws ArgumentError load_experiment_config(invalid_external)
 
         bad_dir = joinpath(dir, "bad")
         mkpath(bad_dir)
@@ -1012,6 +1017,8 @@ end
         )
         run2 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 2))
         @test run1.core_hash != run2.core_hash
+        @test !haskey(run1.manifest["policy"], "max_inventory_lots")
+        @test !haskey(run1.manifest["policy"], "order_lots")
         @test length(run1.calls) == 22
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
@@ -2131,6 +2138,9 @@ end
     altered = deepcopy(deps)
     altered["JSON"][1]["version"] = "0.0.0"
     @test !ex._loaded_dependencies_match(altered)
+    altered_tree = deepcopy(deps)
+    altered_tree["JSON"][1]["git_tree_sha1"] = repeat("0", 40)
+    @test !ex._loaded_dependencies_match(altered_tree)
     missing = deepcopy(deps)
     delete!(missing, "JSON")
     @test !ex._loaded_dependencies_match(missing)
