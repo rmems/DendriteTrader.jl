@@ -24,6 +24,7 @@ struct TrajectoryCall
     reported_inventory_lots::Int64
     reported_cash_subunits::Int64
     signal::Union{Nothing, Dict{String, Any}}
+    open_orders::Vector{OpenOrderView}
     intents::Vector{Union{OrderIntent, CancelIntent}}
     phase_blocked::Vector{Union{OrderIntent, CancelIntent}}
 end
@@ -51,6 +52,7 @@ TrajectoryCall(
     inventory,
     cash,
     signal,
+    OpenOrderView[],
     intents,
     Union{OrderIntent, CancelIntent}[],
 )
@@ -339,6 +341,19 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
        events[last(split.test)].exchange_ts_ns == events[last(split.test) + 1].exchange_ts_ns
         throw(ArgumentError("the test cutoff splits a venue timestamp"))
     end
+    for i in 1:(last(split.test) - 1)
+        if (
+            i in (
+                last(split.train),
+                first(split.validation) - 1,
+                last(split.validation),
+                first(split.test) - 1,
+            )
+        )
+            events[i].exchange_ts_ns < events[i + 1].exchange_ts_ns ||
+                throw(ArgumentError("phase boundary splits a venue timestamp"))
+        end
+    end
     for (left, right) in ((split.train, split.validation), (split.validation, split.test))
         events[last(left)].exchange_ts_ns < events[first(right)].exchange_ts_ns ||
             throw(ArgumentError("train, validation and test must have distinct timestamps"))
@@ -448,6 +463,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     calls = TrajectoryCall[]
     previous_complete_sequence = nothing
     function wrapped(ctx::DecisionContext)
+        reported_orders = deepcopy(ctx.open_orders)
         observed = ctx.snapshot
         snapshot = BookSnapshot(
             observed.venue,
@@ -526,6 +542,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 ctx.reported_inventory_lots,
                 ctx.reported_cash_subunits,
                 sig,
+                reported_orders,
                 intents,
                 blocked,
             ),

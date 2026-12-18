@@ -541,6 +541,15 @@ function _trajectory_row(
             "drawdown_subunits" => point.drawdown_subunits,
             "reported_inventory_lots" => call.reported_inventory_lots,
             "reported_cash_subunits" => call.reported_cash_subunits,
+            "reported_open_orders" => [
+                Dict(
+                    "order_id" => o.order_id,
+                    "side" => lowercase(string(o.side)),
+                    "limit_price_ticks" => o.limit_price_ticks,
+                    "qty_lots" => o.qty_lots,
+                    "reported_filled_lots" => o.reported_filled_lots,
+                ) for o in call.open_orders
+            ],
         ),
         "fills" => [
             Dict(

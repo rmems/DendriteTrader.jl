@@ -54,6 +54,7 @@ using ..DendriteTrader.Simulation:
     L2QueueApproximation,
     LedgerPoint,
     OrderIntent,
+    OpenOrderView,
     PaperOrder,
     PaperPortfolio,
     ParityScale,

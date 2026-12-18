@@ -440,7 +440,7 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "a4e1cf89d4f7666e509f2029b1b16debdf607511d5337fdd9fde428d8265aa53"
+              "cbc6ea7fecab966d7b8720c7715af8578609380caac97aa15c26d34b19b0cf43"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
               "8f89edbb030c222a96690b3c08731b4bfc33ac153bfdf3ea097adac4778189c1"
         @test isempty(result.manifest["artifacts"])
@@ -1106,6 +1106,8 @@ end
         decide = ctx -> ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 101) : nothing
         result = run_experiment(load_experiment_config(path); decide)
         @test any(fill -> fill.exchange_ts_ns == 1950, result.simulation.fills)
+        row = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
+        @test only(row["paper_account"]["reported_open_orders"])["side"] == "buy"
         @test result.metrics["test_evaluation_exposure"] ==
               "continuous_prior_phase_orders_and_account"
         @test all(
@@ -1222,5 +1224,17 @@ end
             config = load_experiment_config(path)
             @test realpath(config.session_path) == realpath(joinpath(archive, "session.jsonl"))
         end
+    end
+end
+
+@testset "phase boundaries reject timestamp ties" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        session = joinpath(dir, "session.jsonl")
+        data = read(session, String)
+        old = _exp_event_json(_exp_events()[17])
+        replacement = _exp_event_json(_exp_tp(17, 1750, Sell, 102, 4))
+        write(session, replace(data, old => replacement))
+        @test_throws ArgumentError run_experiment(load_experiment_config(path))
     end
 end
