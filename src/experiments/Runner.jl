@@ -736,6 +736,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         end
     end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
+    manifest["hashes"]["normalization_sha256"] =
+        bytes2hex(sha256(_canon(manifest["normalization"])))
     manifest["hashes"]["horizons_sha256"] =
         bytes2hex(sha256(_canon(manifest["effective_outcome_horizons"])))
     manifest["hashes"]["assumptions_sha256"] = bytes2hex(sha256(_canon(result.assumptions)))

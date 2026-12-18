@@ -1455,3 +1455,13 @@ end
         @test_throws ArgumentError write_artifacts(result, joinpath(dir, "out"))
     end
 end
+
+@testset "publication rejects modified normalization metadata" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        sort!(result.manifest["normalization"]["feature_names"])
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+    end
+end
