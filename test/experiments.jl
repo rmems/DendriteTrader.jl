@@ -2124,6 +2124,9 @@ end
 
 @testset "loaded dependency versions must match manifest" begin
     ex = DendriteTrader.Experiments
+    @test ex._package_root() == pkgdir(DendriteTrader)
+    @test ex._is_stdlib_module(Base.PkgId(Test), Test)
+    @test !ex._is_stdlib_module(Base.PkgId(JSON), JSON)
     deps, _ = ex._dependency_provenance()
     @test ex._loaded_dependencies_match(deps)
     extension = Base.get_extension(JSON, :JSONSerializationExt)

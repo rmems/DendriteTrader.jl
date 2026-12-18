@@ -140,9 +140,11 @@ function _eval_sequences(events, split::ChronologicalSplit, evaluate_on::Symbol)
     return Set{Int64}(events[index].sequence for index in indices)
 end
 
+_package_root() = pkgdir(parentmodule(@__MODULE__))
+
 function _git(args...)
     try
-        cmd = Cmd(["git", "-C", dirname(dirname(@__DIR__)), args...])
+        cmd = Cmd(["git", "-C", _package_root(), args...])
         return strip(read(cmd, String))
     catch
         return nothing
@@ -198,7 +200,7 @@ end
 _signal_payload(value) = throw(ArgumentError("unsupported signal value type $(typeof(value))"))
 
 function _source_fingerprint()
-    root = dirname(dirname(@__DIR__))
+    root = _package_root()
     source = joinpath(root, "src")
     paths = sort!([
         joinpath(dir, file) for (dir, _, files) in walkdir(source) for
@@ -213,13 +215,27 @@ function _source_fingerprint()
     return bytes2hex(sha256(_canon(entries)))
 end
 
+function _is_stdlib_module(id, mod)
+    if isdefined(Base, :is_stdlib)
+        return getfield(Base, :is_stdlib)(id)
+    end
+    path = pathof(mod)
+    (path === nothing || !isdefined(Sys, :STDLIB)) && return false
+    return try
+        relative = relpath(realpath(path), realpath(getfield(Sys, :STDLIB)))
+        relative != ".." && !startswith(relative, ".." * string(Base.Filesystem.path_separator))
+    catch
+        false
+    end
+end
+
 function _verified_extension(id, mod, loaded_modules, deps)
     extension_path = pathof(mod)
     extension_path === nothing && return false
     for (parent_id, parent) in loaded_modules
         parent_path = pathof(parent)
         parent_path === nothing && continue
-        (haskey(deps, parent_id.name) || Base.is_stdlib(parent_id)) || continue
+        (haskey(deps, parent_id.name) || _is_stdlib_module(parent_id, parent)) || continue
         Base.get_extension(parent, Symbol(id.name)) === mod || continue
         root = dirname(dirname(parent_path))
         project_path = joinpath(root, "Project.toml")
@@ -236,7 +252,7 @@ end
 
 function _loaded_dependencies_match(deps)
     deps === nothing && return false
-    project = TOML.parsefile(joinpath(dirname(dirname(@__DIR__)), "Project.toml"))
+    project = TOML.parsefile(joinpath(_package_root(), "Project.toml"))
     for (name, uuid) in project["deps"]
         entries = get(deps, name, nothing)
         entries === nothing && return false
@@ -254,7 +270,7 @@ function _loaded_dependencies_match(deps)
         if entries === nothing
             (
                 id.name == "DendriteTrader" ||
-                Base.is_stdlib(id) ||
+                _is_stdlib_module(id, mod) ||
                 pathof(mod) === nothing ||
                 _verified_extension(id, mod, loaded_modules, deps)
             ) && continue
@@ -276,7 +292,7 @@ function _loaded_dependencies_match(deps)
             entry -> entry["version"] === nothing || string(version) == entry["version"],
             matching,
         ) || return false
-        if !Base.is_stdlib(id) && id.name != "DendriteTrader"
+        if !_is_stdlib_module(id, mod) && id.name != "DendriteTrader"
             tree_hash = try
                 bytes2hex(Pkg.GitTools.tree_hash(dirname(dirname(loaded_path))))
             catch
@@ -296,14 +312,14 @@ function _active_extensions(deps)
     return deps === nothing ? String[] :
            sort([
         string(id.uuid) * ":" * id.name for (id, mod) in loaded_modules if !haskey(deps, id.name) &&
-            !Base.is_stdlib(id) &&
+            !_is_stdlib_module(id, mod) &&
             pathof(mod) !== nothing &&
             _verified_extension(id, mod, loaded_modules, deps)
     ])
 end
 
 function _code_provenance()
-    root = realpath(dirname(dirname(@__DIR__)))
+    root = realpath(_package_root())
     git_root = _git("rev-parse", "--show-toplevel")
     matching_root =
         git_root !== nothing && ispath(git_root) && Base.Filesystem.samefile(root, git_root)
