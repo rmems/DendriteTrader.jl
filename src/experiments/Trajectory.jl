@@ -573,6 +573,10 @@ function _horizon_outcome(
         "end_step" => finish.step,
         "end_ts_ns" => finish.ts_ns,
         "end_reason" => fallback ? "session_end_fallback" : "horizon_reached",
+        "end_mark_status" => String(finish.mark_status),
+        "end_inventory_lots" =>
+            partial_step && closing_audit !== nothing ? closing_audit.inventory_after :
+            finish.inventory_lots,
         "market_covered" =>
             spec.kind != :wall_ns ||
             Int128(start.ts_ns) + spec.ns <= ledger[last(view.venue_indices)].ts_ns,
@@ -779,6 +783,7 @@ function _snn_row(
             if outcome["end_reason"] == "horizon_reached" &&
                outcome["paper_pnl_subunits"] !== nothing &&
                covered &&
+               !(outcome["end_mark_status"] == "stale" && outcome["end_inventory_lots"] != 0) &&
                outcome["end_step"] <= phase_end &&
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]

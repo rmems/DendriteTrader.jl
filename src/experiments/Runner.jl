@@ -322,8 +322,22 @@ function _outcome_aggregates(
         fallback_count = count(o -> o["end_reason"] == "session_end_fallback", outcomes)
         uncovered_count =
             count(o -> o["end_reason"] == "horizon_reached" && !o["market_covered"], outcomes)
-        outcomes =
-            filter(o -> o["end_reason"] == "horizon_reached" && o["market_covered"], outcomes)
+        stale_count = count(
+            o ->
+                get(o, "end_mark_status", "fresh") == "stale" &&
+                get(o, "end_inventory_lots", 0) != 0,
+            outcomes,
+        )
+        outcomes = filter(
+            o ->
+                o["end_reason"] == "horizon_reached" &&
+                o["market_covered"] &&
+                !(
+                    get(o, "end_mark_status", "fresh") == "stale" &&
+                    get(o, "end_inventory_lots", 0) != 0
+                ),
+            outcomes,
+        )
         pnls = Float64.(getindex.(outcomes, "paper_pnl_subunits"))
         maes = Float64[
             o["max_adverse_excursion_subunits"] for
@@ -344,6 +358,7 @@ function _outcome_aggregates(
                 isempty(mfes) ? nothing : sum(mfes) / length(mfes),
             "session_end_fallbacks" => fallback_count,
             "uncovered_windows" => uncovered_count,
+            "stale_mark_windows" => stale_count,
         )
     end
     return aggregates

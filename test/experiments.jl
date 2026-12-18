@@ -445,9 +445,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "9321e7771174cdef19ca1c6bd90ff2f383d7a2c45644d91461597520af55fb50"
+              "8057a48a2e2883b0c02062b17adaf192837f24a8aaf0dd60d3a879c646cb0f7b"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "1d6948d7b22ed34b7bdeb4546cefe21175d982286a301a5f8024d692d2af61e7"
+              "a42ec3f9596f406efddda6cd790155353c38e4f88dfe0518a48b191fddf0b415"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -1473,6 +1473,38 @@ end
         @test !haskey(compact["outcome_end_ts_ns"], "one")
         hold = only(filter(row -> row["info_sequence"] == 20, result.trajectories))
         @test hold["outcome"]["horizons"]["one"]["max_drawdown_subunits"] === nothing
+    end
+end
+
+@testset "stale endpoint marks are not compact rewards" begin
+    mktempdir() do dir
+        horizons = "[[outcomes.horizons]]\nname = \"one\"\nkind = \"events\"\nn = 1"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        events = _exp_events()
+        for i in eachindex(events)
+            event = events[i]
+            if event.sequence == 20
+                events[i] = _exp_bd(20, event.exchange_ts_ns, Bid, 100, -10)
+            elseif event isa BookDelta && event.side == Bid && event.sequence != 1
+                events[i] = _exp_tp(event.sequence, event.exchange_ts_ns, Buy, 102, 1)
+            end
+        end
+        write(joinpath(dir, "session.jsonl"), join(_exp_event_json.(events), "\n") * "\n")
+        decide =
+            ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        row =
+            only(filter(row -> row["info_sequence"] == 19, result.trajectories))["outcome"]["horizons"]["one"]
+        @test row["end_mark_status"] == "stale"
+        @test row["paper_pnl_subunits"] !== nothing
+        compact = only(filter(row -> row["sequence_id"] == 19, result.snn))
+        @test !haskey(compact["outcome"], "one")
+        @test result.metrics["outcomes"]["test"]["one"]["stale_mark_windows"] > 0
     end
 end
 
