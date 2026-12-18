@@ -168,7 +168,7 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     )
     for name in (ARTIFACT_FILES..., basename(lock_path))
         destination = joinpath(output, name)
-        ispath(destination) &&
+        (ispath(destination) || islink(destination)) &&
             name != basename(lock_path) &&
             throw(ArgumentError("artifact destination already exists: $(destination)"))
         candidate = ispath(destination) ? realpath(destination) : destination
