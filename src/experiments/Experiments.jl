@@ -77,4 +77,9 @@ include("Runner.jl")
 include("Trajectory.jl")
 include("Artifacts.jl")
 
+const _LOADED_SOURCE_SHA = Ref{Union{Nothing, String}}(nothing)
+function __init__()
+    _LOADED_SOURCE_SHA[] = _source_fingerprint()
+end
+
 end # module

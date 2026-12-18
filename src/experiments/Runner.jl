@@ -216,6 +216,7 @@ function _code_provenance()
         "git_commit" => commit === nothing || isempty(commit) ? nothing : commit,
         "git_dirty" => dirty === nothing ? nothing : !isempty(dirty),
         "source_sha256" => _source_fingerprint(),
+        "loaded_source_sha256" => _LOADED_SOURCE_SHA[],
         "dependencies" => deps,
         "manifest_toml_sha256" => manifest_sha,
         "os" => String(Sys.KERNEL),
@@ -771,6 +772,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "julia_version" => manifest["code"]["julia_version"],
                     "git_commit" => manifest["code"]["git_commit"],
                     "source_sha256" => manifest["code"]["source_sha256"],
+                    "loaded_source_sha256" => manifest["code"]["loaded_source_sha256"],
                     "dependencies" => manifest["code"]["dependencies"],
                     "manifest_toml_sha256" => manifest["code"]["manifest_toml_sha256"],
                 ),
@@ -839,9 +841,13 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "julia_version" => result.manifest["code"]["julia_version"],
             "git_commit" => result.manifest["code"]["git_commit"],
             "source_sha256" => result.manifest["code"]["source_sha256"],
+            "loaded_source_sha256" => result.manifest["code"]["loaded_source_sha256"],
             "dependencies" => result.manifest["code"]["dependencies"],
             "manifest_toml_sha256" => result.manifest["code"]["manifest_toml_sha256"],
         )
+        environment["loaded_source_sha256"] !== nothing &&
+        environment["source_sha256"] == environment["loaded_source_sha256"] ||
+            throw(ArgumentError("loaded source differs from source on disk"))
         bytes2hex(sha256(_canon(environment))) == result.manifest["hashes"]["environment_sha256"] ||
             throw(ArgumentError("experiment environment changed since the run"))
         config = result.config

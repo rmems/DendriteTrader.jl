@@ -1570,3 +1570,17 @@ end
         @test_throws ArgumentError compare_experiments([result])
     end
 end
+
+@testset "comparison rejects changed loaded source" begin
+    mktempdir() do dir
+        ref = DendriteTrader.Experiments._LOADED_SOURCE_SHA
+        original = ref[]
+        try
+            ref[] = "old-loaded-source"
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            @test_throws ArgumentError compare_experiments([result])
+        finally
+            ref[] = original
+        end
+    end
+end
