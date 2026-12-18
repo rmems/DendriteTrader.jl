@@ -214,8 +214,8 @@ end
 function _snapshot_manifest(result::ExperimentResult)
     return ExperimentResult(
         (
-            name == :manifest ? deepcopy(result.manifest) : getfield(result, name) for
-            name in fieldnames(ExperimentResult)
+            name in (:manifest, :metrics) ? deepcopy(getfield(result, name)) :
+            getfield(result, name) for name in fieldnames(ExperimentResult)
         )...,
     )
 end

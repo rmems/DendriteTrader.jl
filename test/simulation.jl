@@ -287,6 +287,12 @@ end
         @test record.effective_ts_ns === nothing
         @test only(result.orders).terminal_reason != "user_cancel"
         @test result.result_hash != baseline.result_hash
+        document = parity_document(result, "late-cancel")
+        @test any(
+            event -> event["kind"] == "reject" && event["reason"] == "phase_deadline",
+            document["events"],
+        )
+        @test run_parity_fixture(JSON.parse(JSON.json(document)))[1]
     end
     @testset "Incremental queues survive partial fills, middle/head cancels and rejoin" begin
         events = vcat(

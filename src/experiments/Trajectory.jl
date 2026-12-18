@@ -592,10 +592,14 @@ function _horizon_outcome(
         )
     end
     mae =
-        start.equity_subunits === nothing || equity_count <= 1 ? nothing :
+        start.equity_subunits === nothing ||
+        equity_count == 0 ||
+        (equity_count == 1 && end_index != decision_step) ? nothing :
         _checked_i64(Int128(min_equity) - Int128(start.equity_subunits), "adverse excursion")
     mfe =
-        start.equity_subunits === nothing || equity_count <= 1 ? nothing :
+        start.equity_subunits === nothing ||
+        equity_count == 0 ||
+        (equity_count == 1 && end_index != decision_step) ? nothing :
         _checked_i64(Int128(max_equity) - Int128(start.equity_subunits), "favorable excursion")
     return Dict{String, Any}(
         "name" => spec.name,

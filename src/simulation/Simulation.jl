@@ -899,14 +899,17 @@ function _request_cancel!(
     accepted = valid && !late && !beyond_clock
     effective = accepted ? cancel_effective_time(state.config.latency, decision_ts) : nothing
     accepted && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
-    if !valid
+    rejection_reason =
+        !valid ? "cancel_unknown_or_terminal" :
+        late ? "phase_deadline" : beyond_clock ? "cancel_after_replay_clock" : nothing
+    if !accepted
         record_non_fill!(
             state.portfolio,
             :reject,
             _order_ref(state.run, intent.order_id),
             decision_ts,
             state.portfolio.instrument,
-            "cancel_unknown_or_terminal",
+            rejection_reason,
         )
     end
     push!(
@@ -925,8 +928,7 @@ function _request_cancel!(
             false,
             "",
             accepted,
-            !valid ? "cancel_unknown_or_terminal" :
-            late ? "phase_deadline" : beyond_clock ? "cancel_after_replay_clock" : nothing,
+            rejection_reason,
             effective,
             ctx.reported_inventory_lots,
         ),
@@ -1170,6 +1172,9 @@ function simulate!(
 
     events = session.events
     available = [available_time(config.feed, event) for event in events]
+    latest_input_time = max(maximum(available), maximum(event.exchange_ts_ns for event in events))
+    Int128(latest_input_time) + config.latency.report_ns <= typemax(Int64) ||
+        throw(ArgumentError("report latency exceeds the replay clock range"))
     for index in eachindex(events)
         available[index] >= events[index].exchange_ts_ns ||
             throw(ArgumentError("an event cannot be observable before it occurs"))

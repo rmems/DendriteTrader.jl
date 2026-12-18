@@ -959,6 +959,27 @@ end
     end
 end
 
+@testset "covered unchanged windows have zero excursion" begin
+    mktempdir() do dir
+        horizons = "[[outcomes.horizons]]\nname = \"wall\"\nkind = \"wall_ns\"\nns = 15\n"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        result = run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102; time_in_force = :ioc) : nothing,
+        )
+        row = only(filter(row -> row["info_sequence"] == 20, result.trajectories))
+        outcome = row["outcome"]["horizons"]["wall"]
+        @test outcome["paper_pnl_subunits"] == 0
+        @test outcome["max_adverse_excursion_subunits"] == 0
+        @test outcome["max_favorable_excursion_subunits"] == 0
+    end
+end
+
 @testset "wall deadline includes tied activations" begin
     mktempdir() do dir
         horizons = "[[outcomes.horizons]]\nname = \"wall\"\nkind = \"wall_ns\"\nns = 40\n"
@@ -1374,12 +1395,19 @@ end
         @test occursin("RollingZScore fitted on train", read(joinpath(out, "summary.md"), String))
         snapshot = DendriteTrader.Experiments._snapshot_manifest(result)
         result.manifest["normalization"]["means"][1] += 1
+        original_events = snapshot.metrics["events"]
+        result.metrics["events"] += 1
         snapshot_out = joinpath(dir, "snapshot")
         write_artifacts(snapshot, snapshot_out)
         published = JSON.parsefile(joinpath(snapshot_out, "manifest.json"))
         normalization = JSON.parsefile(joinpath(snapshot_out, "normalization.json"))
         @test published["normalization"]["means"] == original["means"]
         @test normalization["parameters"]["means"] == published["normalization"]["means"]
+        @test JSON.parsefile(joinpath(snapshot_out, "metrics.json"))["events"] == original_events
+        @test occursin(
+            "Events: $(original_events);",
+            read(joinpath(snapshot_out, "summary.md"), String),
+        )
     end
 end
 
@@ -1472,6 +1500,10 @@ end
         @test rejected_intent["submission_reason"] == "order_size_limit"
         @test rejected_intent["venue_status"] == "rejected"
         @test rejected_intent["order_id"] == 1
+        @test rejected_row["outcome"]["status"] == "rejected"
+        rejected_prediction = only(filter(row -> row["sequence"] == 16, rejected.predictions))
+        @test rejected_prediction["rejected"] == 1
+        @test rejected_prediction["action"] == "submit"
         write(
             path,
             replace(
@@ -1506,6 +1538,11 @@ end
         row = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
         @test isempty(row["decision"]["phase_blocked_intents"])
         @test only(row["decision"]["intents"])["accepted"]
+        write(path, replace(read(path, String), "report_ns = 5\n" => ""))
+        @test_throws ArgumentError run_experiment(
+            load_experiment_config(path);
+            decide = ctx -> ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102) : nothing,
+        )
     end
 end
 
