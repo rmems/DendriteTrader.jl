@@ -26,6 +26,24 @@ function _write_atomic(path::AbstractString, contents::AbstractString)
     return nothing
 end
 
+function _write_jsonl_atomic(path, rows, expected)
+    mktemp(dirname(abspath(path))) do temporary, io
+        digest = SHA.SHA2_256_CTX()
+        for row in rows
+            bytes = codeunits(_canon(row))
+            write(io, bytes) == length(bytes) || error("short artifact write")
+            write(io, UInt8(0x0a))
+            SHA.update!(digest, bytes)
+            SHA.update!(digest, UInt8[0x0a])
+        end
+        bytes2hex(SHA.digest!(digest)) == expected ||
+            throw(ArgumentError("JSONL changed while publishing"))
+        close(io)
+        Base.Filesystem.hardlink(temporary, path)
+    end
+    return nothing
+end
+
 _jsonl(rows) = isempty(rows) ? "" : join((_canon(row) for row in rows), "\n") * "\n"
 
 function _normalization_doc(result::ExperimentResult)
@@ -205,9 +223,6 @@ function _publish_artifacts(result, output)
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",
-        "predictions.jsonl" => _jsonl(result.predictions),
-        "trajectory.jsonl" => _jsonl(result.trajectories),
-        "snn_trajectory.jsonl" => _jsonl(result.snn),
         "normalization.json" => _canon(_normalization_doc(result)) * "\n",
         "summary.md" => _summary_md(result),
     )
@@ -241,24 +256,30 @@ function _publish_artifacts(result, output)
         throw(ArgumentError("manifest splits changed since the run; refusing to publish"))
     result.manifest["diagnostics"] == result.metrics["diagnostics"] ||
         throw(ArgumentError("manifest diagnostics differ from run metrics; refusing to publish"))
-    actual_trajectory_sha = bytes2hex(sha256(payloads["trajectory.jsonl"]))
-    actual_trajectory_sha == result.manifest["hashes"]["trajectory_sha256"] ||
-        throw(ArgumentError("trajectory changed since the run; refusing to publish"))
-    for (file, key) in
-        (("metrics.json", "metrics_sha256"), ("predictions.jsonl", "predictions_sha256"))
-        bytes2hex(sha256(payloads[file])) == result.manifest["hashes"][key] ||
-            throw(ArgumentError("$file changed since the run; refusing to publish"))
+    streams = (
+        ("trajectory.jsonl", result.trajectories, "trajectory_sha256"),
+        ("snn_trajectory.jsonl", result.snn, "snn_trajectory_sha256"),
+        ("predictions.jsonl", result.predictions, "predictions_sha256"),
+    )
+    bytes2hex(sha256(payloads["metrics.json"])) == hashes["metrics_sha256"] ||
+        throw(ArgumentError("metrics changed since the run; refusing to publish"))
+    for (name, rows, key) in streams
+        _jsonl_digest(rows) == hashes[key] ||
+            throw(ArgumentError("$name changed since the run; refusing to publish"))
     end
-    actual_snn_sha = bytes2hex(sha256(payloads["snn_trajectory.jsonl"]))
-    actual_snn_sha == result.manifest["hashes"]["snn_trajectory_sha256"] ||
-        throw(ArgumentError("compact trajectory changed since the run; refusing to publish"))
+    artifact_hashes = Dict{String, Any}()
     for (name, payload) in payloads
         path = joinpath(output, name)
         _write_atomic(path, payload)
         written[name] = path
+        artifact_hashes[name] = bytes2hex(sha256(payload))
     end
-    artifact_hashes =
-        Dict{String, Any}(name => bytes2hex(sha256(payload)) for (name, payload) in payloads)
+    for (name, rows, key) in streams
+        path = joinpath(output, name)
+        _write_jsonl_atomic(path, rows, hashes[key])
+        written[name] = path
+        artifact_hashes[name] = hashes[key]
+    end
     # Write a copy so repeated calls recompute hashes instead of mutating the
     # result the caller may still hold.
     manifest = copy(result.manifest)
