@@ -807,7 +807,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     end
     # Hash exactly the bytes `write_artifacts` puts in trajectory.jsonl (the JSONL
     # payload, trailing newline included) so the manifest verifies the file.
-    trajectory_sha = bytes2hex(sha256(_jsonl(trajectories)))
+    trajectory_sha = _jsonl_digest(trajectories)
 
     metrics = _experiment_metrics(
         config,
@@ -882,8 +882,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     manifest["hashes"]["horizons_sha256"] =
         bytes2hex(sha256(_canon(manifest["effective_outcome_horizons"])))
     manifest["hashes"]["assumptions_sha256"] = bytes2hex(sha256(_canon(result.assumptions)))
-    manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
-    manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))
+    manifest["hashes"]["snn_trajectory_sha256"] = _jsonl_digest(snn)
+    manifest["hashes"]["predictions_sha256"] = _jsonl_digest(predictions)
     manifest["hashes"]["metrics_sha256"] = bytes2hex(sha256(_canon(metrics) * "\n"))
     return ExperimentResult(
         config,
