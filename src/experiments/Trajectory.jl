@@ -598,6 +598,8 @@ function _horizon_outcome(
         "end_step" => finish.step,
         "end_ts_ns" => finish.ts_ns,
         "end_reason" => fallback ? "session_end_fallback" : "horizon_reached",
+        "start_mark_status" => String(start.mark_status),
+        "start_inventory_lots" => start.inventory_lots,
         "end_mark_status" => String(finish.mark_status),
         "end_inventory_lots" =>
             partial_step && closing_audit !== nothing ? closing_audit.inventory_after :
@@ -808,7 +810,7 @@ function _snn_row(
             if outcome["end_reason"] == "horizon_reached" &&
                outcome["paper_pnl_subunits"] !== nothing &&
                covered &&
-               !(outcome["end_mark_status"] == "stale" && outcome["end_inventory_lots"] != 0) &&
+               !_stale_outcome(outcome) &&
                outcome["end_step"] <= phase_end &&
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
@@ -832,6 +834,11 @@ function _snn_row(
         "outcome" => outcomes,
         "outcome_end_ts_ns" => outcome_end_ts_ns,
     )
+end
+
+_stale_outcome(outcome) = any(("start", "end")) do endpoint
+    get(outcome, endpoint * "_mark_status", "fresh") == "stale" &&
+        get(outcome, endpoint * "_inventory_lots", 0) != 0
 end
 
 _checked_i64(value::Integer, what) = _checked_i64(Int128(value), what)

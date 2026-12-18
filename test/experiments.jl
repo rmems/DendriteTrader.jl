@@ -445,9 +445,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "8057a48a2e2883b0c02062b17adaf192837f24a8aaf0dd60d3a879c646cb0f7b"
+              "4a09c4a5f1c08205c9c6f2689df90ada0ae2a43ee9fa94e4a019825bde7731be"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "a42ec3f9596f406efddda6cd790155353c38e4f88dfe0518a48b191fddf0b415"
+              "377b215fc15ee3840abf4f0a03186adf5d1a179cdb1fc778343189dfdbe55fd3"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -1516,6 +1516,8 @@ end
             event = events[i]
             if event.sequence == 20
                 events[i] = _exp_bd(20, event.exchange_ts_ns, Bid, 100, -10)
+            elseif event.sequence == 21
+                events[i] = _exp_bd(21, event.exchange_ts_ns, Bid, 90, 10)
             elseif event isa BookDelta && event.side == Bid && event.sequence != 1
                 events[i] = _exp_tp(event.sequence, event.exchange_ts_ns, Buy, 102, 1)
             end
@@ -1532,6 +1534,11 @@ end
         compact = only(filter(row -> row["sequence_id"] == 19, result.snn))
         @test !haskey(compact["outcome"], "one")
         @test result.metrics["outcomes"]["test"]["one"]["stale_mark_windows"] > 0
+        stale_start =
+            only(filter(row -> row["info_sequence"] == 20, result.trajectories))["outcome"]["horizons"]["one"]
+        @test stale_start["start_mark_status"] == "stale"
+        @test stale_start["end_mark_status"] == "fresh"
+        @test !haskey(only(filter(row -> row["sequence_id"] == 20, result.snn))["outcome"], "one")
     end
 end
 
