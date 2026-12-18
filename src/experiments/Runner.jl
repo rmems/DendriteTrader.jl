@@ -756,7 +756,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         filter!(intents) do intent
             delay =
                 intent isa OrderIntent ? config.latency.order_entry_ns : config.latency.cancel_ns
-            allowed = Int128(ctx.decision_ts_ns) + delay < phase_deadlines[ctx.info_sequence]
+            allowed =
+                phase_deadlines[ctx.info_sequence] > typemax(Int64) ||
+                Int128(ctx.decision_ts_ns) + delay < phase_deadlines[ctx.info_sequence]
             allowed || push!(blocked, intent)
             allowed
         end
@@ -829,7 +831,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     blocked_cancels = Dict{Int64, Vector{DecisionRecord}}()
     for record in result.decisions
         delay = record.action == :submit ? config.latency.order_entry_ns : config.latency.cancel_ns
-        if Int128(record.decision_ts_ns) + delay >= phase_deadlines[record.info_sequence]
+        if phase_deadlines[record.info_sequence] <= typemax(Int64) &&
+           Int128(record.decision_ts_ns) + delay >= phase_deadlines[record.info_sequence]
             blocked = record.action == :submit ? blocked_submits : blocked_cancels
             push!(get!(blocked, record.decision_id, DecisionRecord[]), record)
             continue
@@ -858,9 +861,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         result.ledger,
         result.fills,
         [
-            order for order in result.orders if
-            Int128(order.decision_ts_ns) + config.latency.order_entry_ns <
-            phase_deadlines[order.info_sequence]
+            order for
+            order in result.orders if phase_deadlines[order.info_sequence] > typemax(Int64) ||
+                Int128(order.decision_ts_ns) + config.latency.order_entry_ns <
+                phase_deadlines[order.info_sequence]
         ],
         realized_by_fill,
         inventory_by_fill,

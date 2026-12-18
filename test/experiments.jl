@@ -1485,6 +1485,30 @@ end
     end
 end
 
+@testset "terminal phase accepts activation beyond the replay clock" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        write(
+            path,
+            replace(
+                read(path, String),
+                "order_entry_ns = 5" => "order_entry_ns = 9223372036854775807",
+            ),
+        )
+        result = run_experiment(
+            load_experiment_config(path);
+            decide = ctx -> ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102) : nothing,
+        )
+        order = only(result.simulation.orders)
+        @test order.activation_ts_ns > typemax(Int64)
+        @test order.terminal_reason == "session_end_unfilled"
+        @test isempty(result.simulation.fills)
+        row = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
+        @test isempty(row["decision"]["phase_blocked_intents"])
+        @test only(row["decision"]["intents"])["accepted"]
+    end
+end
+
 @testset "pending order visibility is causal across phase boundaries" begin
     mktempdir() do root
         pending = Int[]

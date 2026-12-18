@@ -808,10 +808,13 @@ function _submit!(
     reason = _risk_reject_reason(state, intent)
     decision_ts = ctx.decision_ts_ns
     wide_activation = Int128(decision_ts) + state.config.latency.order_entry_ns
-    blocked = reason === nothing && deadline !== nothing && wide_activation >= deadline
+    unbounded = deadline !== nothing && deadline > typemax(Int64)
+    blocked =
+        reason === nothing && deadline !== nothing && !unbounded && wide_activation >= deadline
+    beyond_clock = reason === nothing && unbounded && wide_activation > typemax(Int64)
     activation = if reason !== nothing
         nothing
-    elseif blocked
+    elseif blocked || beyond_clock
         wide_activation
     else
         activation_time(state.config.latency, decision_ts)
@@ -841,7 +844,7 @@ function _submit!(
         _change_live!(state, order, Int64(0), order.remaining_lots)
         if blocked
             _schedule!(state, Int64(deadline), _RANK_PHASE_EXPIRY, order_id)
-        else
+        elseif !beyond_clock
             _schedule!(state, activation, _RANK_ACTIVATION, order_id)
         end
     else
@@ -890,8 +893,10 @@ function _request_cancel!(
 )
     decision_ts = ctx.decision_ts_ns
     valid = 1 <= intent.order_id <= length(state.orders) && _is_live(state.orders[intent.order_id])
-    late = deadline !== nothing && Int128(decision_ts) + state.config.latency.cancel_ns >= deadline
-    accepted = valid && !late
+    wide_cancel = Int128(decision_ts) + state.config.latency.cancel_ns
+    late = deadline !== nothing && deadline <= typemax(Int64) && wide_cancel >= deadline
+    beyond_clock = deadline !== nothing && deadline > typemax(Int64) && wide_cancel > typemax(Int64)
+    accepted = valid && !late && !beyond_clock
     effective = accepted ? cancel_effective_time(state.config.latency, decision_ts) : nothing
     accepted && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
     if !valid
@@ -920,7 +925,8 @@ function _request_cancel!(
             false,
             "",
             accepted,
-            !valid ? "cancel_unknown_or_terminal" : late ? "phase_deadline" : nothing,
+            !valid ? "cancel_unknown_or_terminal" :
+            late ? "phase_deadline" : beyond_clock ? "cancel_after_replay_clock" : nothing,
             effective,
             ctx.reported_inventory_lots,
         ),
@@ -1130,6 +1136,8 @@ decision time (a rejection mutates nothing but the audit trail) and activated at
 An optional `action_deadline(ctx)` supplies an exclusive cutoff after the decision.
 Orders that would activate at or after it remain pending until the cutoff, then expire;
 cancellation requests that would take effect at or after it do not execute.
+A cutoff beyond `typemax(Int64)` denotes an unbounded phase. Orders whose activation
+is beyond the replay clock remain pending until session-end expiry.
 
 Requires a **fresh** portfolio (no committed simulation run and an empty audit trail),
 `portfolio.instrument == session.instrument`, `qty_scale == 1` (so every partial fill
