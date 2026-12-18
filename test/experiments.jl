@@ -1692,6 +1692,21 @@ end
     end
 end
 
+@testset "effective zero cost identifies cost-free fills" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        write(path, replace(read(path, String), "taker_fee_ppm = 10" => "taker_fee_ppm = 0"))
+        decide =
+            ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test !isempty(result.simulation.fills)
+        @test result.metrics["diagnostics"]["effective_zero_cost"]
+        @test !result.metrics["diagnostics"]["diagnostic_zero_cost"]
+        @test result.metrics["simulation"]["drawdown_sampling"] == "ledger_steps"
+    end
+end
+
 @testset "dangling artifact links fail before publication" begin
     if !Sys.iswindows()
         mktempdir() do dir
@@ -1791,11 +1806,20 @@ end
         write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
         result = run_experiment(load_experiment_config(path))
         @test result.metrics["forecast_evaluation"]["validation"]["count"] > 0
-        @test "validation_recorded_feed_delay_ns" in
-              result.metrics["diagnostics"]["zero_latency_components"]
+        @test result.metrics["forecast_evaluation"]["validation"]["zero_delay_anchors"] > 0
         @test !(
             "recorded_feed_delay_ns" in result.metrics["diagnostics"]["zero_latency_components"]
         )
+        lines = [
+            i == 16 ?
+            replace(
+                _exp_event_json(e),
+                "\"receive_ts_ns\":$(e.receive_ts_ns)" => "\"receive_ts_ns\":$(e.exchange_ts_ns)",
+            ) : _exp_event_json(e) for (i, e) in enumerate(_exp_events())
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        targets_only = run_experiment(load_experiment_config(path))
+        @test targets_only.metrics["forecast_evaluation"]["validation"]["zero_delay_anchors"] == 0
     end
 end
 
@@ -1914,6 +1938,13 @@ end
             BLAS.set_num_threads(2)
             second_run = run_experiment(config)
             @test_throws ArgumentError compare_experiments([first_run, second_run])
+            BLAS.set_num_threads(1)
+            external = load_experiment_config(
+                _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2"),
+            )
+            changed = run_experiment(external; decide = _ -> (BLAS.set_num_threads(2); nothing))
+            @test !changed.manifest["code"]["blas_backend"]["unchanged_during_run"]
+            @test_throws ArgumentError compare_experiments([changed])
         end
     finally
         BLAS.set_num_threads(original)

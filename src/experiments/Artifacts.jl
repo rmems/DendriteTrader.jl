@@ -109,6 +109,7 @@ function _summary_md(result::ExperimentResult)
                 diagnostics["diagnostic_zero_cost"] ?
                 " — diagnostic run, not a profitability claim" : ""
             ),
+            "- All simulated fills cost-free: $(diagnostics["effective_zero_cost"])",
             "- Reconciliation errors: $(length(result.manifest["reconciliation_errors"]))",
         ],
     )
@@ -127,7 +128,7 @@ function _summary_md(result::ExperimentResult)
             "slippage: $(metrics.slippage_subunits)",
             "- Realized PnL: $(metrics.realized_pnl_subunits) subunits; " *
             "final equity: $(metrics.final_equity_subunits === nothing ? "unknown (no mark)" : metrics.final_equity_subunits); " *
-            "max drawdown: $(metrics.max_drawdown_subunits)",
+            "ledger-step max drawdown: $(metrics.max_drawdown_subunits)",
         ],
     )
     push!(lines, "- Test evaluation exposure: `$(result.metrics["test_evaluation_exposure"])`")

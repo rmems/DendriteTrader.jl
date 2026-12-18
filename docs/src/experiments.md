@@ -257,6 +257,9 @@ external-policy callbacks; only qualified candidates should be compared.
 Comparisons require a verifiable single OpenBLAS backend, its loaded library checksum,
 thread count and attributed routine routing. Other backend configurations can run and
 publish artifacts, but are rejected for comparison until their settings can be verified.
+External callbacks must keep BLAS settings stable throughout a run; comparison rejects
+runs whose initial and final configurations differ. Run-level drawdown is sampled at
+ledger steps, while horizon excursions also include the fill states retained in the audit.
 Forecast scores include the multiclass Brier score and per-class error rates,
 with validation and test reported separately. Overlapping window statistics are
 not trade win rates. The manifest records code provenance (including

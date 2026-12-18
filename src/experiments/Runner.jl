@@ -479,47 +479,51 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         fit!(normalizer, FeatureFrame(train_rows))
     end
 
-    blas_config = BLAS.get_config()
-    blas_libraries = map(blas_config.loaded_libs) do lib
-        path = try
-            Base.Libc.Libdl.dlpath(lib.handle)
-        catch
-            nothing
-        end
-        digest = try
-            path === nothing ? nothing : bytes2hex(open(sha256, path))
-        catch
-            nothing
-        end
-        Dict{String, Any}(
-            "name" => basename(lib.libname),
-            "interface" => String(lib.interface),
-            "sha256" => digest,
-            "active_forwards" => bytes2hex(lib.active_forwards),
-        )
-    end
-    default_forward = BLAS.lbt_get_default_func()
-    attributed = all((:ilp64, :lp64)) do interface
-        all(enumerate(blas_config.exported_symbols)) do (index, symbol)
-            tracked = any(blas_config.loaded_libs) do lib
-                lib.interface == interface &&
-                    (
-                        lib.active_forwards[div(index - 1, 8) + 1] &
-                        (UInt8(1) << mod(index - 1, 8))
-                    ) != 0
+    function capture_blas_backend()
+        blas_config = BLAS.get_config()
+        blas_libraries = map(blas_config.loaded_libs) do lib
+            path = try
+                Base.Libc.Libdl.dlpath(lib.handle)
+            catch
+                nothing
             end
-            target = BLAS.lbt_get_forward(symbol, interface)
-            tracked || target == C_NULL || target == default_forward
+            digest = try
+                path === nothing ? nothing : bytes2hex(open(sha256, path))
+            catch
+                nothing
+            end
+            Dict{String, Any}(
+                "name" => basename(lib.libname),
+                "interface" => String(lib.interface),
+                "sha256" => digest,
+                "active_forwards" => bytes2hex(lib.active_forwards),
+            )
         end
+        default_forward = BLAS.lbt_get_default_func()
+        attributed = all((:ilp64, :lp64)) do interface
+            all(enumerate(blas_config.exported_symbols)) do (index, symbol)
+                tracked = any(blas_config.loaded_libs) do lib
+                    lib.interface == interface &&
+                        (
+                            lib.active_forwards[div(index - 1, 8) + 1] &
+                            (UInt8(1) << mod(index - 1, 8))
+                        ) != 0
+                end
+                target = BLAS.lbt_get_forward(symbol, interface)
+                tracked || target == C_NULL || target == default_forward
+            end
+        end
+        blas_backend = Dict(
+            "threads" => BLAS.get_num_threads(),
+            "libraries" => blas_libraries,
+            "all_forwards_attributed" => attributed,
+            "thread_settings_verified" =>
+                length(blas_libraries) == 1 &&
+                occursin("openblas", lowercase(only(blas_libraries)["name"])),
+        )
+        return blas_backend
     end
-    blas_backend = Dict(
-        "threads" => BLAS.get_num_threads(),
-        "libraries" => blas_libraries,
-        "all_forwards_attributed" => attributed,
-        "thread_settings_verified" =>
-            length(blas_libraries) == 1 &&
-            occursin("openblas", lowercase(only(blas_libraries)["name"])),
-    )
+    blas_backend = capture_blas_backend()
     model = _build_model(config)
     if model !== nothing
         isempty(train_rows) && throw(
@@ -699,6 +703,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     )
     # End the execution replay at the test boundary. Keep the full input for provenance.
     result = simulate!(portfolio, execution_session, wrapped; config = sim_config)
+    blas_backend["unchanged_during_run"] = blas_backend == capture_blas_backend()
     venue_steps = Dict(
         point.ref => index for
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
@@ -909,14 +914,11 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             diagnostic["diagnostic_zero_latency"] = true
         end
     end
-    if config.feed isa ReceiveTimestampFeed &&
-       config.policy == :forecast &&
-       metrics["forecast_evaluation"]["validation"]["count"] > 0 &&
-       any(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, split.validation)
-        for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
-            push!(diagnostic["zero_latency_components"], "validation_recorded_feed_delay_ns")
-            diagnostic["diagnostic_zero_latency"] = true
-        end
+    for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
+        diagnostic["effective_zero_cost"] =
+            !isempty(result.fills) &&
+            all(f -> iszero(f.fee_subunits), result.fills) &&
+            iszero(result.metrics.slippage_subunits)
     end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
     manifest["hashes"]["environment_sha256"] = bytes2hex(
@@ -1047,6 +1049,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("loaded dependencies differ from active manifest"))
         environment["blas_backend"]["all_forwards_attributed"] ||
             throw(ArgumentError("BLAS contains unattributed routine targets"))
+        environment["blas_backend"]["unchanged_during_run"] ||
+            throw(ArgumentError("BLAS configuration changed during the run"))
         environment["blas_backend"]["thread_settings_verified"] &&
         all(lib -> lib["sha256"] !== nothing, environment["blas_backend"]["libraries"]) ||
             throw(ArgumentError("BLAS backend or thread settings cannot be verified"))
@@ -1137,6 +1141,7 @@ function _forecast_metrics(config, snapshots, phase, calls)
         confusion = zeros(Int, 3, 3)
         brier = 0.0
         count = 0
+        zero_delay_anchors = 0
         for call in calls
             call.signal === nothing && continue
             label = get(targets, call.info_sequence, nothing)
@@ -1151,10 +1156,14 @@ function _forecast_metrics(config, snapshots, phase, calls)
             confusion[actual, predicted] += 1
             brier += sum((probabilities[i] - (i == actual))^2 for i in 1:3)
             count += 1
+            zero_delay_anchors +=
+                config.feed isa ReceiveTimestampFeed &&
+                call.event.receive_ts_ns == call.event.exchange_ts_ns
         end
         results[String(selected_phase)] = Dict(
             "classes" => collect(classes),
             "count" => count,
+            "zero_delay_anchors" => zero_delay_anchors,
             "confusion_matrix" => [collect(confusion[i, :]) for i in 1:3],
             "multiclass_brier" => count == 0 ? nothing : brier / count,
             "false_positive_rates" => [
@@ -1210,7 +1219,10 @@ function _experiment_metrics(config, result, calls, trajectories, phase, run_id,
         "decision_calls" => length(calls),
         "evaluated_calls" => count(row -> row["decision"]["evaluated"], trajectories),
         "decision_statuses" => statuses,
-        "simulation" => Simulation._metrics_dict(result.metrics),
+        "simulation" => merge(
+            Simulation._metrics_dict(result.metrics),
+            Dict("drawdown_sampling" => "ledger_steps"),
+        ),
         "outcomes" => _outcomes_by_phase(trajectories, config.horizons, phase_ends),
         "reconciliation_errors" => reconciliation_errors(result),
         "diagnostics" => diagnostics,
