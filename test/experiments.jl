@@ -1352,3 +1352,16 @@ end
         )
     end
 end
+
+@testset "dangling artifact links fail before publication" begin
+    if !Sys.iswindows()
+        mktempdir() do dir
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            out = mkdir(joinpath(dir, "out"))
+            symlink(joinpath(dir, "missing"), joinpath(out, "manifest.json"))
+            @test_throws ArgumentError write_artifacts(result, out)
+            @test readdir(out) == ["manifest.json"]
+            @test islink(joinpath(out, "manifest.json"))
+        end
+    end
+end
