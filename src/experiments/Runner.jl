@@ -140,7 +140,7 @@ function _eval_sequences(events, split::ChronologicalSplit, evaluate_on::Symbol)
     return Set{Int64}(events[index].sequence for index in indices)
 end
 
-_package_root() = pkgdir(parentmodule(@__MODULE__))
+_package_root() = something(pkgdir(parentmodule(@__MODULE__)), dirname(dirname(@__DIR__)))
 
 function _git(args...)
     try
