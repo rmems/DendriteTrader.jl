@@ -621,6 +621,22 @@ end
     ]
     v = ex._outcome_view(pending, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v, close_spec, 1, Int64(1))["end_reason"] == "session_end_fallback"
+    shared_step = [
+        lp(1, 1; equity = 100),
+        lp(2, 1; equity = 100),
+        lp(3, -1; equity = 100),
+        lp(4, -1; equity = 100),
+    ]
+    shared_view = ex._outcome_view(
+        shared_step,
+        [entry_fill],
+        [order],
+        Dict{String, Int64}(),
+        Dict(entry_fill.fill_id => Int64(0)),
+    )
+    @test ex._horizon_outcome(shared_view, close_spec, 1, Int64(1))["end_step"] == 3
+    @test ex._horizon_outcome(shared_view, close_spec, 1, Int64(1))["end_reason"] ==
+          "horizon_reached"
     closed = [pending; lp(5, 0; equity = 100)]
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5

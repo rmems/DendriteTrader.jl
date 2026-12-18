@@ -214,6 +214,7 @@ struct _OutcomeView
     fills_by_decision::Dict{Int64, Vector{Tuple{Fill, Int64}}}
     orders_by_decision::Dict{Int64, Vector{PaperOrder}}
     realized_by_fill::Dict{String, Int64}
+    inventory_by_fill::Dict{String, Int64}
 end
 
 function _combine_windows(left, right)
@@ -226,7 +227,13 @@ function _combine_windows(left, right)
     return (min(left[1], right[1]), max(left[2], right[2]), drawdown, left[4] + right[4])
 end
 
-function _outcome_view(ledger, fills, orders, realized_by_fill)
+function _outcome_view(
+    ledger,
+    fills,
+    orders,
+    realized_by_fill,
+    inventory_by_fill = Dict{String, Int64}(),
+)
     venue_indices = Int[]
     venue_step = Dict{Int64, Int64}()
     activation_step = Dict{Int64, Int64}()
@@ -315,6 +322,7 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
         fills_by_decision,
         orders_by_decision,
         realized_by_fill,
+        inventory_by_fill,
     )
 end
 
@@ -402,8 +410,14 @@ function _horizon_outcome(
         if isempty(fills)
             nothing
         else
-            first_fill = minimum(last, fills)
-            iszero(ledger[first_fill].inventory_lots) ? first_fill : view.close_after[first_fill]
+            first_pair = first(sort(fills; by = last))
+            first_fill, first_step = first_pair
+            first_inventory = get(
+                view.inventory_by_fill,
+                first_fill.fill_id,
+                ledger[first_step].inventory_lots,
+            )
+            iszero(first_inventory) ? first_step : view.close_after[first_step]
         end
     else
         _horizon_end_step(view, spec, decision_step)

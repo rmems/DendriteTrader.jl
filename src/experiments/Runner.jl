@@ -606,7 +606,16 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     realized_by_fill = Dict{String, Int64}(
         row.fill_id => row.realized_pnl_delta for row in result.audit if row.fill_id !== nothing
     )
-    view = _outcome_view(result.ledger, result.fills, result.orders, realized_by_fill)
+    inventory_by_fill = Dict{String, Int64}(
+        row.fill_id => row.inventory_after for row in result.audit if row.fill_id !== nothing
+    )
+    view = _outcome_view(
+        result.ledger,
+        result.fills,
+        result.orders,
+        realized_by_fill,
+        inventory_by_fill,
+    )
     placeholder_run_id = "run-pending"
     trajectories = Dict{String, Any}[]
     predictions = Dict{String, Any}[]
