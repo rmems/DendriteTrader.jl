@@ -297,6 +297,7 @@ and `checkpoint` fields are recorded in the manifest. Built-in
 policies do not accept `decide`/`signal`.
 """
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
+    started_ns = time_ns()
     config = deepcopy(config)
     names = [h.name for h in config.horizons]
     isempty(names) && throw(ArgumentError("outcome horizons must not be empty"))
@@ -715,6 +716,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
+    manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
     manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
     manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))
     manifest["hashes"]["metrics_sha256"] = bytes2hex(sha256(_canon(metrics) * "\n"))
@@ -790,6 +792,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "policy" => String(r.config.policy),
             "model" => r.config.model === nothing ? nothing : String(r.config.model),
             "signal_sources" => deepcopy(r.manifest["policy"]["signal_sources"]),
+            "initial_cash_subunits" => r.simulation.initial_cash_subunits,
             "simulation" => deepcopy(r.metrics["simulation"]),
             "diagnostics" => deepcopy(r.metrics["diagnostics"]),
             "forecast_evaluation" =>
@@ -872,11 +875,20 @@ function _outcomes_by_phase(trajectories, horizons, phase_ends)
     )
 end
 
+function _experiment_zero_latency_components(config)
+    components = zero_latency_components(config.latency)
+    config.feed isa FixedFeedDelay &&
+        config.feed.delay_ns == 0 &&
+        push!(components, "feed_delay_ns")
+    return components
+end
+
 function _experiment_metrics(config, result, calls, trajectories, phase, run_id, phase_ends)
     statuses = _count_symbols(Symbol(row["outcome"]["status"]) for row in trajectories)
+    components = _experiment_zero_latency_components(config)
     diagnostics = Dict{String, Any}(
-        "diagnostic_zero_latency" => is_zero_latency_diagnostic(result),
-        "zero_latency_components" => zero_latency_components(config.latency),
+        "diagnostic_zero_latency" => !isempty(components),
+        "zero_latency_components" => components,
         "diagnostic_zero_cost" => _zero_cost(config.fees, config.fill_model),
     )
     return Dict{String, Any}(
@@ -951,7 +963,7 @@ function _experiment_manifest(
             "horizon_events" => model.horizon === nothing ? nothing : model.horizon.events,
             "fit_scope" => "train split only",
         )
-    zero_latency = zero_latency_components(config.latency)
+    zero_latency = _experiment_zero_latency_components(config)
     return Dict{String, Any}(
         "schema" => "dendritetrader.experiment_manifest.v1",
         "paper_only" => true,

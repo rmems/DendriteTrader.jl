@@ -389,6 +389,7 @@ end
         )
         @test manifest["schema"] == "dendritetrader.experiment_manifest.v1"
         @test manifest["paper_only"] === true
+        @test manifest["timing"]["elapsed_ns"] >= 0
         @test manifest["initial_cash_subunits"] == result.simulation.initial_cash_subunits
         @test manifest["run_id"] == result.run_id
         @test manifest["code"]["julia_version"] == string(VERSION)
@@ -845,6 +846,7 @@ end
         stationary = run_experiment(stationary_config)
         table = compare_experiments([baseline, stationary])
         @test length(table) == 2
+        @test table[1]["initial_cash_subunits"] == baseline.simulation.initial_cash_subunits
         @test table[1]["signal_sources"] !== baseline.manifest["policy"]["signal_sources"]
         push!(table[1]["signal_sources"], Dict("test_mutation" => true))
         @test table[1]["signal_sources"] != baseline.manifest["policy"]["signal_sources"]
@@ -1384,5 +1386,23 @@ end
         @test_throws ArgumentError write_artifacts(result, out)
         @test isempty(readdir(out))
         @test_throws ArgumentError compare_experiments([result])
+    end
+end
+
+@testset "zero feed delay is diagnostic" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        write(
+            path,
+            replace(
+                read(path, String),
+                "[fees]" => "[feed]\nmodel = \"fixed_exchange_delay\"\ndelay_ns = 0\n[fees]",
+            ),
+        )
+        result = run_experiment(load_experiment_config(path))
+        @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
+        @test result.manifest["diagnostics"]["diagnostic_zero_latency"] === true
+        @test "feed_delay_ns" in result.manifest["diagnostics"]["zero_latency_components"]
+        @test compare_experiments([result])[1]["diagnostics"]["diagnostic_zero_latency"] === true
     end
 end
