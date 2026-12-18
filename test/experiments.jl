@@ -1079,3 +1079,29 @@ end
         @test result.run_id != hold.run_id
     end
 end
+
+@testset "validation orders can remain exposed in continuous test" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        session = joinpath(dir, "session.jsonl")
+        data = read(session, String)
+        data = replace(
+            data,
+            _exp_event_json(_exp_events()[20]) =>
+                _exp_event_json(_exp_tp(20, 1950, Sell, 101, 100)),
+        )
+        write(session, data)
+        decide = ctx -> ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 101) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test any(fill -> fill.exchange_ts_ns == 1950, result.simulation.fills)
+        @test result.metrics["test_evaluation_exposure"] ==
+              "continuous_prior_phase_orders_and_account"
+        @test all(
+            row -> row["prior_phase_exposure"],
+            filter(row -> row["phase"] == "test", result.snn),
+        )
+        @test_throws ArgumentError compare_experiments([result])
+    end
+end

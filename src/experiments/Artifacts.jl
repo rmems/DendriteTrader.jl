@@ -113,6 +113,7 @@ function _summary_md(result::ExperimentResult)
             "max drawdown: $(metrics.max_drawdown_subunits)",
         ],
     )
+    push!(lines, "- Test evaluation exposure: `$(result.metrics["test_evaluation_exposure"])`")
     outcomes = result.metrics["outcomes"]
     if any(!isempty, values(outcomes))
         push!(

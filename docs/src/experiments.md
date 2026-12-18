@@ -353,3 +353,8 @@ weighted_cost_basis_ticks
 in_parity_subset
 reconciles
 ```
+
+In `validation_test` mode the paper account and resting orders continue across phases.
+Test rewards and metrics can therefore include exposure from validation actions; exports
+label test rows with `prior_phase_exposure`, and metrics report the continuous exposure.
+Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.

@@ -608,6 +608,16 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         )
     end
 
+    # Validation orders and account state may persist into test in continuous runs.
+    if config.evaluate_on != :test
+        for row in snn
+            row["prior_phase_exposure"] = row["phase"] == "test"
+        end
+        for row in trajectories
+            row["prior_phase_exposure"] = row["phase"] == "test"
+        end
+    end
+
     # Deterministic identifiers over the deterministic core only. run_id comes from
     # the inputs, recorded signals and the simulation result hash; the trajectory artifact hash is then
     # taken over the final stamped rows (it cannot be a core input itself).
@@ -828,6 +838,9 @@ function _experiment_metrics(config, result, calls, trajectories, phase, run_id,
     return Dict{String, Any}(
         "schema" => "dendritetrader.experiment_metrics.v1",
         "paper_only" => true,
+        "test_evaluation_exposure" =>
+            config.evaluate_on == :test ? "test_only_no_prior_policy_actions" :
+            "continuous_prior_phase_orders_and_account",
         "run_id" => run_id,
         "name" => config.name,
         "events" => length(phase),
@@ -898,6 +911,9 @@ function _experiment_manifest(
     return Dict{String, Any}(
         "schema" => "dendritetrader.experiment_manifest.v1",
         "paper_only" => true,
+        "test_evaluation_exposure" =>
+            config.evaluate_on == :test ? "test_only_no_prior_policy_actions" :
+            "continuous_prior_phase_orders_and_account",
         "run_id" => run_id,
         "name" => config.name,
         "generated_utc" =>
