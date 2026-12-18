@@ -552,7 +552,7 @@ end
 @testset "outcome labeling edge cases" begin
     # A close horizon must wait for an entry: from flat, a decision's order
     # activates and fills later, so zero inventory before the fill is not a close.
-    lp(step, inventory; equity = nothing) = LedgerPoint(
+    lp(step, inventory; equity = nothing, mark = nothing) = LedgerPoint(
         Int64(step),
         Int64(step * 10),
         :venue_event,
@@ -562,7 +562,7 @@ end
         Int64(0),
         Int64(0),
         Int64(0),
-        nothing,
+        mark,
         :missing,
         nothing,
         equity,
@@ -707,6 +707,33 @@ end
     later = ex._horizon_outcome(vlater, close_spec, 1, Int64(99))
     @test later["paper_pnl_subunits"] == -2
     @test later["end_step"] == 3
+    prefix_fills = [
+        Fill("prefix-$i", i, i, Sell, 100, 1, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+        for i in 1:3
+    ]
+    marked_value = DendriteTrader.Simulation._signed_mark_value(ParityScale(), 100, 1)
+    prefix_audit = Dict{String, Any}(
+        "prefix-1" => (cash_after = Int64(198 - marked_value), inventory_after = Int64(1)),
+        "prefix-2" => (cash_after = Int64(200), inventory_after = Int64(0)),
+        "prefix-3" => (cash_after = Int64(204 + marked_value), inventory_after = Int64(-1)),
+    )
+    prefix_ledger = [
+        lp(1, 2; equity = 200, mark = 100),
+        lp(2, 2; equity = 200, mark = 100),
+        lp(3, -1; equity = 204, mark = 100),
+    ]
+    vp = ex._outcome_view(
+        prefix_ledger,
+        prefix_fills,
+        PaperOrder[],
+        Dict{String, Int64}(),
+        Dict("prefix-1" => Int64(1), "prefix-2" => Int64(0), "prefix-3" => Int64(-1)),
+        prefix_audit,
+    )
+    prefix_result = ex._horizon_outcome(vp, close_spec, 1, Int64(99))
+    @test prefix_result["paper_pnl_subunits"] == 0
+    @test prefix_result["max_drawdown_subunits"] == 2
+    @test prefix_result["max_adverse_excursion_subunits"] == -2
     reverse_fill =
         Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
     vreversed = ex._outcome_view(

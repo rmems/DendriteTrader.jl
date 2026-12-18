@@ -218,6 +218,7 @@ struct _OutcomeView
     fills_by_step::Dict{Int64, Vector{Fill}}
     fill_positions::Dict{String, Int}
     sign_positions::Dict{Tuple{Int64, Int64}, Vector{Int}}
+    fill_prefix_windows::Dict{Int64, Vector{NTuple{4, Int64}}}
     audit_by_fill::Dict{String, Any}
     scale::ParityScale
 end
@@ -275,6 +276,33 @@ function _outcome_view(
             key = (step, Int64(sign(inventory_by_fill[fill.fill_id])))
             push!(get!(sign_positions, key, Int[]), index)
         end
+    end
+    fill_prefix_windows = Dict{Int64, Vector{NTuple{4, Int64}}}()
+    for (step, step_fills) in fills_by_step
+        length(step_fills) > 1 || continue
+        prefix = NTuple{4, Int64}[]
+        window = (typemax(Int64), typemin(Int64), Int64(0), Int64(0))
+        mark = ledger[step].mark_price_ticks
+        for fill in step_fills
+            state = get(audit_by_fill, fill.fill_id, nothing)
+            equity = if state === nothing
+                nothing
+            elseif iszero(state.inventory_after)
+                state.cash_after
+            elseif mark === nothing
+                nothing
+            else
+                _checked_i64(
+                    Int128(state.cash_after) +
+                    Int128(Simulation._signed_mark_value(scale, mark, state.inventory_after)),
+                    "fill equity",
+                )
+            end
+            equity === nothing ||
+                (window = _combine_windows(window, (equity, equity, Int64(0), Int64(1))))
+            push!(prefix, window)
+        end
+        fill_prefix_windows[step] = prefix
     end
     orders_by_decision = Dict{Int64, Vector{PaperOrder}}()
     for order in orders
@@ -347,6 +375,7 @@ function _outcome_view(
         fills_by_step,
         fill_positions,
         sign_positions,
+        fill_prefix_windows,
         audit_by_fill,
         scale,
     )
@@ -549,15 +578,11 @@ function _horizon_outcome(
     )
     min_equity, max_equity, max_dd, equity_count =
         _window_extremes(view, decision_step, partial_step ? end_index - 1 : end_index)
-    if partial_step && finish_equity !== nothing
-        if equity_count == 0
-            min_equity, max_equity, max_dd, equity_count = finish_equity, finish_equity, Int64(0), 1
-        else
-            max_dd =
-                max(max_dd, _checked_i64(Int128(max_equity) - finish_equity, "window drawdown"))
-            min_equity, max_equity, equity_count =
-                min(min_equity, finish_equity), max(max_equity, finish_equity), equity_count + 1
-        end
+    if partial_step
+        min_equity, max_equity, max_dd, equity_count = _combine_windows(
+            (min_equity, max_equity, max_dd, equity_count),
+            view.fill_prefix_windows[Int64(end_index)][closing_index],
+        )
     end
     mae =
         start.equity_subunits === nothing || equity_count <= 1 ? nothing :
