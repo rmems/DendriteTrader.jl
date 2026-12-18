@@ -1804,3 +1804,36 @@ end
         @test isempty(readdir(out))
     end
 end
+
+@testset "fixed feed hides recorded future receipt" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        write(
+            path,
+            replace(
+                read(path, String),
+                "[fees]" => "[feed]\nmodel = \"fixed_exchange_delay\"\ndelay_ns = 5\n[fees]",
+            ),
+        )
+        seen = Tuple{Int64, Int64, Int64}[]
+        signal =
+            ctx -> begin
+                push!(seen, (ctx.decision_ts_ns, ctx.event.receive_ts_ns, ctx.snapshot.receive_ts_ns))
+                nothing
+            end
+        run_experiment(load_experiment_config(path); decide = _ -> nothing, signal)
+        @test !isempty(seen)
+        @test all(t -> t[1] == t[2] == t[3], seen)
+    end
+end
+@testset "publication rejects altered identity hashes" begin
+    mktempdir() do dir
+        for key in ("core", "dataset_sha256", "simulation_result")
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            result.manifest["hashes"][key] = "altered"
+            out = joinpath(dir, "out-" * key)
+            @test_throws ArgumentError write_artifacts(result, out)
+            @test isempty(readdir(out))
+        end
+    end
+end

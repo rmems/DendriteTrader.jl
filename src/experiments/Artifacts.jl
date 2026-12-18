@@ -195,6 +195,11 @@ end
 function _publish_artifacts(result, output)
     _metadata_hash(result.manifest) == result.metadata_hash ||
         throw(ArgumentError("experiment metadata changed since the run; refusing to publish"))
+    hashes = result.manifest["hashes"]
+    hashes["core"] == result.core_hash &&
+    hashes["dataset_sha256"] == result.dataset_sha256 &&
+    hashes["simulation_result"] == result.simulation.result_hash ||
+        throw(ArgumentError("manifest identity hashes differ from the run"))
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",

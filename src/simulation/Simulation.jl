@@ -907,6 +907,30 @@ function _request_cancel!(
 end
 
 function _observe!(state::_SimState, session::ReplaySession, event::MarketEvent, ts::Int64, decide)
+    # The callback sees the modeled availability clock, never a later recorded receipt.
+    event = if event isa BookDelta
+        BookDelta(
+            event.venue,
+            event.instrument,
+            event.exchange_ts_ns,
+            ts,
+            event.sequence,
+            event.side,
+            event.price_ticks,
+            event.size_delta,
+        )
+    else
+        TradePrint(
+            event.venue,
+            event.instrument,
+            event.exchange_ts_ns,
+            ts,
+            event.sequence,
+            event.aggressor_side,
+            event.price_ticks,
+            event.size,
+        )
+    end
     apply!(state.observed, event; policy = session.policy)
     snap = snapshot(state.observed)
     features = nothing
