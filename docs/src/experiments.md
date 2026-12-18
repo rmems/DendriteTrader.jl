@@ -242,7 +242,10 @@ fabricated PnL. `snn_trajectory.jsonl` is the compact supervisor-training view:
 phase, raw features, causal train-normalized features where available, offline train-normalized features, the signal, the decision target and per-horizon
 paper PnL. The offline normalized field uses the complete training fit and is intended for offline model fitting. The compact export uses a null decision target when the policy did
 not run and uses `cancel` for cancellation-only calls. Its outcomes only include
-completed windows that end within the row's contiguous phase segment. Full trajectory outcomes can cross phase
+completed windows that end within the row's contiguous phase segment. For a
+wall-clock reward, market replay must cover its deadline. The full trajectory
+also reports later ledger endpoints, such as order expiry, without assuming
+market data exists beyond the final venue event. Full trajectory outcomes can cross phase
 boundaries. Horizon aggregates summarize overlapping windows. The simulation
 metrics report run-level PnL. `compare_experiments` compares independently
 produced test-only runs after checking their shared data, split, risk, execution,
