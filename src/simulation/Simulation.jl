@@ -355,6 +355,7 @@ function _own_ahead(state::_SimState, order::PaperOrder)
 end
 
 function _queue_terminal!(state::_SimState, order::PaperOrder)
+    Int128(order.terminal_ts_ns) + state.config.latency.report_ns > typemax(Int64) && return nothing
     push!(
         state.indexes.reports,
         _Report(

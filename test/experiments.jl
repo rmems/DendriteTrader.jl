@@ -1504,6 +1504,17 @@ end
         rejected_prediction = only(filter(row -> row["sequence"] == 16, rejected.predictions))
         @test rejected_prediction["rejected"] == 1
         @test rejected_prediction["action"] == "submit"
+        mixed = run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 16 ?
+                [OrderIntent(Buy, 1, 102), OrderIntent(Buy, 101, 102)] : nothing,
+        )
+        mixed_row = only(filter(row -> row["info_sequence"] == 16, mixed.trajectories))
+        mixed_prediction = only(filter(row -> row["sequence"] == 16, mixed.predictions))
+        @test mixed_row["outcome"]["status"] == "no_fill"
+        @test mixed_prediction["accepted"] == 1
+        @test mixed_prediction["rejected"] == 1
         write(
             path,
             replace(
@@ -1538,6 +1549,25 @@ end
         row = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
         @test isempty(row["decision"]["phase_blocked_intents"])
         @test only(row["decision"]["intents"])["accepted"]
+        write(
+            path,
+            replace(
+                read(path, String),
+                "order_entry_ns = 9223372036854775807" => "order_entry_ns = 9223372036854773897",
+            ),
+        )
+        edge = run_experiment(
+            load_experiment_config(path);
+            decide = ctx -> ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102) : nothing,
+        )
+        @test only(edge.simulation.orders).terminal_reason == "activation_after_session_end"
+        write(
+            path,
+            replace(
+                read(path, String),
+                "order_entry_ns = 9223372036854773897" => "order_entry_ns = 9223372036854775807",
+            ),
+        )
         write(path, replace(read(path, String), "report_ns = 5\n" => ""))
         @test_throws ArgumentError run_experiment(
             load_experiment_config(path);

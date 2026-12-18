@@ -922,16 +922,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             row["accepted"] = record.accepted
             row["cancellation_reason"] = record.reason
         end
-        blocked_rejections = [
-            record for record in
-            vcat(blocked_records, get(blocked_cancels, call.decision_id, DecisionRecord[])) if
-            !record.accepted && record.reason != "phase_deadline"
-        ]
-        if isempty(call.intents) && !isempty(blocked_rejections)
-            trajectories[end]["outcome"]["status"] = "rejected"
+        all_records =
+            vcat(records, blocked_records, get(blocked_cancels, call.decision_id, DecisionRecord[]))
+        if isempty(call.intents) && !isempty(all_records)
+            trajectories[end]["outcome"]["status"] =
+                any(record -> record.accepted, all_records) ? "no_fill" : "rejected"
             trajectories[end]["decision"]["action"] =
-                length(unique(record.action for record in blocked_rejections)) == 1 ?
-                String(first(blocked_rejections).action) : "mixed"
+                length(unique(record.action for record in all_records)) == 1 ?
+                String(first(all_records).action) : "mixed"
         end
         if config.feed isa FixedFeedDelay
             trajectories[end]["market"]["recorded_receive_ts_ns"] =
@@ -947,8 +945,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 step <= segment_ends[call.info_sequence],
             ),
         )
-        predictions[end]["rejected"] += length(blocked_rejections)
-        if isempty(call.intents) && !isempty(blocked_rejections)
+        predictions[end]["accepted"] = count(record -> record.accepted, all_records)
+        predictions[end]["rejected"] = count(record -> !record.accepted, all_records)
+        if isempty(call.intents) && !isempty(all_records)
             predictions[end]["action"] = trajectories[end]["decision"]["action"]
         end
         push!(
