@@ -688,6 +688,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     trajectories = Dict{String, Any}[]
     predictions = Dict{String, Any}[]
     snn = Dict{String, Any}[]
+    recorded_receipts =
+        Dict(event.sequence => event.receive_ts_ns for event in execution_session.events)
     for (index, call) in enumerate(calls)
         step = decision_steps[index]
         records = get(records_by_decision, call.decision_id, DecisionRecord[])
@@ -710,6 +712,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 evaluated,
             ),
         )
+        if config.feed isa FixedFeedDelay
+            trajectories[end]["market"]["recorded_receive_ts_ns"] =
+                recorded_receipts[call.info_sequence]
+        end
         push!(predictions, _prediction_row(call, call_phase, records, placeholder_run_id))
         push!(
             snn,

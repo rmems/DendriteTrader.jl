@@ -1833,7 +1833,10 @@ end
                 push!(seen, (ctx.decision_ts_ns, ctx.event.receive_ts_ns, ctx.snapshot.receive_ts_ns))
                 nothing
             end
-        run_experiment(load_experiment_config(path); decide = _ -> nothing, signal)
+        result = run_experiment(load_experiment_config(path); decide = _ -> nothing, signal)
+        audit = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
+        @test audit["market"]["receive_ts_ns"] == 1905
+        @test audit["market"]["recorded_receive_ts_ns"] == 1910
         @test !isempty(seen)
         @test all(t -> t[1] == t[2] == t[3], seen)
     end
