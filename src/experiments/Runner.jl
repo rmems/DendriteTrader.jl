@@ -753,6 +753,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 Dict(
                     "julia_version" => manifest["code"]["julia_version"],
                     "dependencies" => manifest["code"]["dependencies"],
+                    "manifest_toml_sha256" => manifest["code"]["manifest_toml_sha256"],
                 ),
             ),
         ),
@@ -818,6 +819,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         environment = Dict(
             "julia_version" => result.manifest["code"]["julia_version"],
             "dependencies" => result.manifest["code"]["dependencies"],
+            "manifest_toml_sha256" => result.manifest["code"]["manifest_toml_sha256"],
         )
         bytes2hex(sha256(_canon(environment))) == result.manifest["hashes"]["environment_sha256"] ||
             throw(ArgumentError("experiment environment changed since the run"))

@@ -697,6 +697,17 @@ end
     later = ex._horizon_outcome(vlater, close_spec, 1, Int64(99))
     @test later["paper_pnl_subunits"] == -2
     @test later["end_step"] == 3
+    reverse_fill =
+        Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+    vreversed = ex._outcome_view(
+        shared_step,
+        [reverse_fill],
+        [order],
+        Dict{String, Int64}(),
+        Dict(reverse_fill.fill_id => Int64(-1)),
+    )
+    @test ex._horizon_outcome(vreversed, close_spec, 1, Int64(1))["end_step"] == 3
+    @test ex._horizon_outcome(vreversed, close_spec, 1, Int64(1))["end_reason"] == "horizon_reached"
     closed = [pending; lp(5, 0; equity = 100)]
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
@@ -1550,6 +1561,8 @@ end
 @testset "comparison verifies execution environment" begin
     mktempdir() do dir
         result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["code"]["manifest_toml_sha256"] = "different"
+        @test_throws ArgumentError compare_experiments([result])
         result.manifest["code"]["julia_version"] = "0.0.0"
         @test_throws ArgumentError compare_experiments([result])
     end

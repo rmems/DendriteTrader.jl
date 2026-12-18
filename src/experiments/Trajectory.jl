@@ -429,10 +429,14 @@ function _horizon_outcome(
                 first_fill.fill_id,
                 ledger[first_step].inventory_lots,
             )
+            signed_quantity = Int128(first_fill.qty_lots) * (first_fill.side == Buy ? 1 : -1)
+            inventory_before = Int128(first_inventory) - signed_quantity
+            reversed_on_fill =
+                inventory_before != 0 && sign(inventory_before) != sign(first_inventory)
             anchor_inventory = first_inventory
             same_step = view.fills_by_step[first_step]
             anchor_index = findfirst(f -> f.fill_id == first_fill.fill_id, same_step)
-            if iszero(first_inventory)
+            if iszero(first_inventory) || reversed_on_fill
                 closing_fill = first_fill
                 first_step
             else
