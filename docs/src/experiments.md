@@ -359,3 +359,5 @@ Test rewards and metrics can therefore include exposure from validation actions;
 label test rows with `prior_phase_exposure`, and metrics report the continuous exposure.
 In `all` mode validation can also inherit exposure from training and embargo orders.
 Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.
+
+Experiment results retain top-of-book snapshots; external callbacks receive the full observed book during each decision. The audit records the market event needed to reconstruct depth.

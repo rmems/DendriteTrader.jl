@@ -358,7 +358,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     execution_session =
         last(split.test) == n ? session :
         ReplaySession(events[1:last(split.test)]; policy = session.policy)
-    snapshots = replay!(OrderBookState(session.venue, session.instrument), execution_session)
+    snapshots =
+        replay!(OrderBookState(session.venue, session.instrument), execution_session; depth = 1)
     frame = microstructure_features(snapshots; allow_sequence_gaps = config.allow_sequence_gaps)
     train_lo = events[first(split.train)].sequence
     train_hi = events[last(split.train)].sequence
@@ -446,7 +447,16 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     calls = TrajectoryCall[]
     previous_complete_sequence = nothing
     function wrapped(ctx::DecisionContext)
-        snapshot = config.policy == :external ? deepcopy(ctx.snapshot) : ctx.snapshot
+        observed = ctx.snapshot
+        snapshot = BookSnapshot(
+            observed.venue,
+            observed.instrument,
+            observed.exchange_ts_ns,
+            observed.receive_ts_ns,
+            observed.sequence,
+            observed.bids[1:min(end, 1)],
+            observed.asks[1:min(end, 1)],
+        )
         features = ctx.features
         if features !== nothing
             if previous_complete_sequence !== nothing && (

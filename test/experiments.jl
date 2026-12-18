@@ -1137,3 +1137,22 @@ end
         )
     end
 end
+
+@testset "experiment retains top of book but callback sees full depth" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        max_depth = Ref(0)
+        decide =
+            ctx -> begin
+                max_depth[] = max(max_depth[], length(ctx.snapshot.bids), length(ctx.snapshot.asks))
+                empty!(ctx.snapshot.bids)
+                nothing
+            end
+        result = run_experiment(load_experiment_config(path); decide)
+        @test max_depth[] > 1
+        @test all(s -> length(s.bids) <= 1 && length(s.asks) <= 1, result.snapshots)
+        @test all(c -> length(c.snapshot.bids) <= 1 && length(c.snapshot.asks) <= 1, result.calls)
+        @test only(filter(row -> row["info_sequence"] == 19, result.trajectories))["market"]["best_bid_ticks"] !==
+              nothing
+    end
+end
