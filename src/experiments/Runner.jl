@@ -217,6 +217,9 @@ function _code_provenance()
         "git_dirty" => dirty === nothing ? nothing : !isempty(dirty),
         "source_sha256" => _source_fingerprint(),
         "loaded_source_sha256" => _LOADED_SOURCE_SHA[],
+        "loaded_project" => _LOADED_PROJECT[],
+        "active_project" => Base.active_project(),
+        "loaded_manifest_sha256" => _LOADED_MANIFEST_SHA[],
         "dependencies" => deps,
         "manifest_toml_sha256" => manifest_sha,
         "os" => String(Sys.KERNEL),
@@ -773,6 +776,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "git_commit" => manifest["code"]["git_commit"],
                     "source_sha256" => manifest["code"]["source_sha256"],
                     "loaded_source_sha256" => manifest["code"]["loaded_source_sha256"],
+                    "loaded_project" => manifest["code"]["loaded_project"],
+                    "active_project" => manifest["code"]["active_project"],
+                    "loaded_manifest_sha256" => manifest["code"]["loaded_manifest_sha256"],
                     "dependencies" => manifest["code"]["dependencies"],
                     "manifest_toml_sha256" => manifest["code"]["manifest_toml_sha256"],
                 ),
@@ -842,9 +848,15 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "git_commit" => result.manifest["code"]["git_commit"],
             "source_sha256" => result.manifest["code"]["source_sha256"],
             "loaded_source_sha256" => result.manifest["code"]["loaded_source_sha256"],
+            "loaded_project" => result.manifest["code"]["loaded_project"],
+            "active_project" => result.manifest["code"]["active_project"],
+            "loaded_manifest_sha256" => result.manifest["code"]["loaded_manifest_sha256"],
             "dependencies" => result.manifest["code"]["dependencies"],
             "manifest_toml_sha256" => result.manifest["code"]["manifest_toml_sha256"],
         )
+        environment["loaded_project"] == environment["active_project"] &&
+        environment["loaded_manifest_sha256"] == environment["manifest_toml_sha256"] ||
+            throw(ArgumentError("loaded dependency environment differs from active project"))
         environment["loaded_source_sha256"] !== nothing &&
         environment["source_sha256"] == environment["loaded_source_sha256"] ||
             throw(ArgumentError("loaded source differs from source on disk"))

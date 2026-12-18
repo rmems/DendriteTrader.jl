@@ -78,8 +78,12 @@ include("Trajectory.jl")
 include("Artifacts.jl")
 
 const _LOADED_SOURCE_SHA = Ref{Union{Nothing, String}}(nothing)
+const _LOADED_PROJECT = Ref{Union{Nothing, String}}(nothing)
+const _LOADED_MANIFEST_SHA = Ref{Union{Nothing, String}}(nothing)
 function __init__()
     _LOADED_SOURCE_SHA[] = _source_fingerprint()
+    _LOADED_PROJECT[] = Base.active_project()
+    _, _LOADED_MANIFEST_SHA[] = _dependency_provenance()
 end
 
 end # module

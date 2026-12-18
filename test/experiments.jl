@@ -1603,3 +1603,17 @@ end
         end
     end
 end
+
+@testset "comparison rejects switched dependency environment" begin
+    mktempdir() do dir
+        ref = DendriteTrader.Experiments._LOADED_PROJECT
+        original = ref[]
+        try
+            ref[] = joinpath(dir, "other-project.toml")
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            @test_throws ArgumentError compare_experiments([result])
+        finally
+            ref[] = original
+        end
+    end
+end

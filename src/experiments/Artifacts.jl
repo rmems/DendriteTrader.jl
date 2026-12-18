@@ -217,6 +217,9 @@ function _publish_artifacts(result, output)
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
+            "loaded_project",
+            "active_project",
+            "loaded_manifest_sha256",
             "dependencies",
             "manifest_toml_sha256",
         )
