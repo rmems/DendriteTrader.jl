@@ -908,7 +908,7 @@ end
     spec = OutcomeHorizonSpec("events", :events; n = 3)
     row(reason, pnl) = Dict(
         "phase" => "test",
-        "decision" => Dict("evaluated" => true),
+        "decision" => Dict{String, Any}("evaluated" => true),
         "outcome" => Dict(
             "horizons" => Dict(
                 "events" => Dict(
@@ -937,6 +937,10 @@ end
     changed = DendriteTrader.Experiments._outcomes_by_phase([validation, test], [spec], [3, 3])
     @test grouped["validation"] == changed["validation"]
     @test grouped["test"] != changed["test"]
+    validation["decision"]["phase_blocked_intents"] = [Dict("reason" => "phase_deadline")]
+    @test isempty(
+        DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"],
+    )
     @test isempty(
         DendriteTrader.Experiments._outcome_aggregates([row("horizon_reached", 10)], [spec], [2]),
     )

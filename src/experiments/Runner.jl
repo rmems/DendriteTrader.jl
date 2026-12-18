@@ -222,6 +222,7 @@ function _outcome_aggregates(
         outcomes = [
             row["outcome"]["horizons"][spec.name] for
             (row, phase_end) in zip(trajectories, phase_ends) if row["decision"]["evaluated"] &&
+                isempty(get(row["decision"], "phase_blocked_intents", [])) &&
                 row["phase"] in ("validation", "test") &&
                 haskey(row["outcome"]["horizons"], spec.name) &&
                 row["outcome"]["horizons"][spec.name]["end_step"] <= phase_end &&
