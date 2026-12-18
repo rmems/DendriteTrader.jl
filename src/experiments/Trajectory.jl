@@ -216,6 +216,8 @@ struct _OutcomeView
     realized_by_fill::Dict{String, Int64}
     inventory_by_fill::Dict{String, Int64}
     fills_by_step::Dict{Int64, Vector{Fill}}
+    fill_positions::Dict{String, Int}
+    sign_positions::Dict{Tuple{Int64, Int64}, Vector{Int}}
     audit_by_fill::Dict{String, Any}
     scale::ParityScale
 end
@@ -264,6 +266,15 @@ function _outcome_view(
         )
         push!(get!(fills_by_decision, fill.decision_id, Tuple{Fill, Int64}[]), (fill, step))
         push!(get!(fills_by_step, step, Fill[]), fill)
+    end
+    fill_positions = Dict{String, Int}()
+    sign_positions = Dict{Tuple{Int64, Int64}, Vector{Int}}()
+    for (step, step_fills) in fills_by_step, (index, fill) in enumerate(step_fills)
+        fill_positions[fill.fill_id] = index
+        if haskey(inventory_by_fill, fill.fill_id)
+            key = (step, Int64(sign(inventory_by_fill[fill.fill_id])))
+            push!(get!(sign_positions, key, Int[]), index)
+        end
     end
     orders_by_decision = Dict{Int64, Vector{PaperOrder}}()
     for order in orders
@@ -334,9 +345,25 @@ function _outcome_view(
         realized_by_fill,
         inventory_by_fill,
         fills_by_step,
+        fill_positions,
+        sign_positions,
         audit_by_fill,
         scale,
     )
+end
+
+function _next_different_sign(view::_OutcomeView, step, after, anchor)
+    next_index = nothing
+    for side in (-1, 0, 1)
+        side == sign(anchor) && continue
+        positions = get(view.sign_positions, (Int64(step), Int64(side)), Int[])
+        index = searchsortedfirst(positions, after + 1)
+        if index <= length(positions)
+            candidate = positions[index]
+            next_index = next_index === nothing ? candidate : min(next_index, candidate)
+        end
+    end
+    return next_index
 end
 
 _decision_fills(view::_OutcomeView, decision_id) =
@@ -438,17 +465,14 @@ function _horizon_outcome(
                 inventory_before != 0 && sign(inventory_before) != sign(first_inventory)
             anchor_inventory = first_inventory
             same_step = view.fills_by_step[first_step]
-            anchor_index = findfirst(f -> f.fill_id == first_fill.fill_id, same_step)
+            anchor_index = view.fill_positions[first_fill.fill_id]
             if iszero(first_inventory) || reversed_on_fill
                 closing_fill = first_fill
                 first_step
             else
-                close_index = findfirst(same_step[(anchor_index + 1):end]) do fill
-                    inventory = get(view.inventory_by_fill, fill.fill_id, first_inventory)
-                    sign(inventory) != sign(first_inventory)
-                end
+                close_index = _next_different_sign(view, first_step, anchor_index, first_inventory)
                 if close_index !== nothing
-                    closing_fill = same_step[anchor_index + close_index]
+                    closing_fill = same_step[close_index]
                     first_step
                 else
                     view.close_after[first_step]
@@ -463,19 +487,12 @@ function _horizon_outcome(
     start = ledger[decision_step]
     finish = ledger[end_index]
     if spec.kind == :close && !fallback && closing_fill === nothing && !iszero(anchor_inventory)
-        for fill in get(view.fills_by_step, Int64(end_index), Fill[])
-            inventory = get(view.inventory_by_fill, fill.fill_id, anchor_inventory)
-            if sign(inventory) != sign(anchor_inventory)
-                closing_fill = fill
-                break
-            end
-        end
+        index = _next_different_sign(view, end_index, 0, anchor_inventory)
+        index === nothing || (closing_fill = view.fills_by_step[end_index][index])
     end
     # A venue step may contain more fills after the closing execution. Value the
     # closing audit state and cut off fills at that execution rather than at the step.
-    closing_index =
-        closing_fill === nothing ? nothing :
-        findfirst(f -> f.fill_id == closing_fill.fill_id, view.fills_by_step[end_index])
+    closing_index = closing_fill === nothing ? nothing : view.fill_positions[closing_fill.fill_id]
     partial_step =
         closing_index !== nothing && closing_index < length(view.fills_by_step[end_index])
     closing_audit = partial_step ? get(view.audit_by_fill, closing_fill.fill_id, nothing) : nothing
@@ -507,12 +524,9 @@ function _horizon_outcome(
         Float64(Int128(pnl) * Int128(1_000_000)) / Float64(start.equity_subunits)
     # Only this decision's fills applied at ledger steps inside the outcome window;
     # a same-nanosecond activation fill in a later step must not be counted.
-    allowed_end_fills =
-        partial_step ? Set(f.fill_id for f in view.fills_by_step[end_index][1:closing_index]) :
-        nothing
     window_fills = [
         f for (f, step) in _decision_fills(view, decision_id) if step < end_index || (
-            step == end_index && (allowed_end_fills === nothing || f.fill_id in allowed_end_fills)
+            step == end_index && (!partial_step || view.fill_positions[f.fill_id] <= closing_index)
         )
     ]
     realized = _checked_i64(
