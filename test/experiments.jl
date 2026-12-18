@@ -888,6 +888,7 @@ end
                     "max_adverse_excursion_subunits" => nothing,
                     "max_favorable_excursion_subunits" => nothing,
                     "end_reason" => reason,
+                    "market_covered" => true,
                 ),
             ),
         ),
@@ -902,4 +903,51 @@ end
     only_fallback =
         DendriteTrader.Experiments._outcome_aggregates([row("session_end_fallback", -100)], [spec])["events"]
     @test only_fallback["mean_window_pnl_subunits"] === nothing
+end
+
+@testset "unused invalid book data is never replayed" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        path = _exp_config(dir; splits)
+        data = joinpath(dir, "session.jsonl")
+        lines = readlines(data)
+        lines[23] = _exp_event_json(_exp_bd(23, 2100, Bid, 1, -1))
+        write(data, join(lines, "\n") * "\n")
+        @test run_experiment(load_experiment_config(path)) isa ExperimentResult
+    end
+end
+
+@testset "publication rejects changed trajectory before writing" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.trajectories[1]["signal"] = Dict("modified" => true)
+        target = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, target)
+        @test isempty(readdir(target))
+    end
+end
+
+@testset "training rewards remain inside the training phase" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"all\"")
+        outcomes =
+            "[[outcomes.horizons]]\nname = \"short\"\nkind = \"events\"\nn = 1\n" *
+            "[[outcomes.horizons]]\nname = \"long\"\nkind = \"events\"\nn = 3\n" *
+            "[[outcomes.horizons]]\nkind = \"session_end\""
+        path =
+            _exp_config(dir; splits, outcomes, policy = "name = \"external\"\nhorizon_events = 2")
+        decide =
+            ctx ->
+                ctx.info_sequence == 8 ?
+                OrderIntent(Buy, 1, first(first(ctx.snapshot.asks)); time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        compact = only(filter(row -> row["sequence_id"] == 8, result.snn))
+        audit = only(filter(row -> row["info_sequence"] == 8, result.trajectories))
+        @test compact["decision_target"] == "buy"
+        @test haskey(compact["outcome"], "short")
+        @test !haskey(compact["outcome"], "long")
+        @test !haskey(compact["outcome"], "session_end")
+        @test haskey(audit["outcome"]["horizons"], "long")
+        @test haskey(audit["outcome"]["horizons"], "session_end")
+    end
 end

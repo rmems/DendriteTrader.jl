@@ -196,7 +196,10 @@ function _outcome_aggregates(trajectories, horizons)
         ]
         isempty(outcomes) && continue
         fallback_count = count(o -> o["end_reason"] == "session_end_fallback", outcomes)
-        outcomes = filter(o -> o["end_reason"] == "horizon_reached", outcomes)
+        uncovered_count =
+            count(o -> o["end_reason"] == "horizon_reached" && !o["market_covered"], outcomes)
+        outcomes =
+            filter(o -> o["end_reason"] == "horizon_reached" && o["market_covered"], outcomes)
         pnls = Float64.(getindex.(outcomes, "paper_pnl_subunits"))
         maes = Float64[
             o["max_adverse_excursion_subunits"] for
@@ -216,6 +219,7 @@ function _outcome_aggregates(trajectories, horizons)
             "mean_favorable_excursion_subunits" =>
                 isempty(mfes) ? nothing : sum(mfes) / length(mfes),
             "session_end_fallbacks" => fallback_count,
+            "uncovered_windows" => uncovered_count,
         )
     end
     return aggregates
@@ -306,7 +310,10 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     phase_by_sequence = Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:n)
     eval_set = _eval_sequences(events, split, config.evaluate_on)
 
-    snapshots = replay!(OrderBookState(session.venue, session.instrument), session)
+    execution_session =
+        last(split.test) == n ? session :
+        ReplaySession(events[1:last(split.test)]; policy = session.policy)
+    snapshots = replay!(OrderBookState(session.venue, session.instrument), execution_session)
     frame = microstructure_features(snapshots; allow_sequence_gaps = config.allow_sequence_gaps)
     train_lo = events[first(split.train)].sequence
     train_hi = events[last(split.train)].sequence
@@ -473,9 +480,6 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         limits = config.limits,
     )
     # End the execution replay at the test boundary. Keep the full input for provenance.
-    execution_session =
-        last(split.test) == n ? session :
-        ReplaySession(events[1:last(split.test)]; policy = session.policy)
     result = simulate!(portfolio, execution_session, wrapped; config = sim_config)
     venue_steps = Dict(
         point.ref => index for

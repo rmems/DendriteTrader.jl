@@ -421,6 +421,9 @@ function _horizon_outcome(
         "end_step" => finish.step,
         "end_ts_ns" => finish.ts_ns,
         "end_reason" => fallback ? "session_end_fallback" : "horizon_reached",
+        "market_covered" =>
+            spec.kind != :wall_ns ||
+            Int128(start.ts_ns) + spec.ns <= ledger[last(view.venue_indices)].ts_ns,
         # Equity delta over the whole paper book at both endpoints: it includes the
         # mark-to-market of any pre-existing inventory, not just this decision's fills.
         "paper_pnl_subunits" => pnl,
