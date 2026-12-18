@@ -607,10 +607,14 @@ function _outcome_dict(call, records, view::_OutcomeView, horizons, decision_ste
         # A rejected decision never traded; attaching equity deltas would fabricate PnL.
         return Dict{String, Any}("status" => status, "horizons" => Dict{String, Any}())
     end
-    horizon_outcomes = Dict{String, Any}(
-        spec.name => _horizon_outcome(view, spec, decision_step, call.decision_id) for
-        spec in horizons
-    )
+    has_submissions = any(intent -> intent isa OrderIntent, call.intents)
+    horizon_outcomes = Dict{String, Any}()
+    for spec in horizons
+        outcome = _horizon_outcome(view, spec, decision_step, call.decision_id)
+        if !has_submissions || outcome["decision_fills"] > 0
+            horizon_outcomes[spec.name] = outcome
+        end
+    end
     return Dict{String, Any}("status" => status, "horizons" => horizon_outcomes)
 end
 

@@ -286,8 +286,8 @@ end
             @test row["signal"] !== nothing
             @test row["signal"]["producer"] == "imbalance"
             @test row["signal"]["horizon_events"] == 2
-            for name in ("events_3", "close", "session_end")
-                @test haskey(row["outcome"]["horizons"], name)
+            for outcome in values(row["outcome"]["horizons"])
+                @test outcome["decision_fills"] > 0
             end
         end
     end
@@ -305,6 +305,7 @@ end
         for row in result.trajectories
             horizons = row["outcome"]["horizons"]
             isempty(horizons) && continue
+            haskey(horizons, "session_end") || continue
             session_end = horizons["session_end"]
             decision_fills = [f for f in fills if f.decision_id == row["decision_id"]]
             @test session_end["decision_fills"] == length(decision_fills)
@@ -1945,5 +1946,20 @@ end
             post_row["decision"]["intents"],
         )
         @test isempty(post_row["outcome"]["horizons"])
+    end
+end
+
+@testset "unfilled submissions have no trade outcomes" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        decide =
+            ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) :
+                ctx.info_sequence == 20 ? OrderIntent(Buy, 1, 1) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(row -> row["info_sequence"] == 20, result.trajectories))
+        @test row["decision"]["action"] == "submit"
+        @test row["outcome"]["status"] == "no_fill"
+        @test isempty(row["outcome"]["horizons"])
     end
 end
