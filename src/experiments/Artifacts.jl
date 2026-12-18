@@ -30,15 +30,15 @@ end
 _jsonl(rows) = isempty(rows) ? "" : join((_canon(row) for row in rows), "\n") * "\n"
 
 function _normalization_doc(result::ExperimentResult)
-    normalizer = result.normalizer
-    normalizer.fitted || return Dict{String, Any}(
+    snapshot = result.manifest["normalization"]
+    snapshot["fitted"] || return Dict{String, Any}(
         "schema" => "dendritetrader.experiment_normalization.v1",
         "paper_only" => true,
         "run_id" => result.run_id,
         "fitted" => false,
         "reason" => "no complete-book feature rows inside the train split",
     )
-    params = normalization_parameters(normalizer)
+    params = Dict(key => deepcopy(value) for (key, value) in snapshot if key ∉ ("fitted", "fit"))
     return Dict{String, Any}(
         "schema" => "dendritetrader.experiment_normalization.v1",
         "paper_only" => true,
@@ -62,18 +62,18 @@ function _summary_md(result::ExperimentResult)
         "- Events: $(length(result.session)); decisions: $(length(result.calls))",
         "- Split: train $(first(result.split.train)):$(last(result.split.train)), " * "validation $(first(result.split.validation)):$(last(result.split.validation)), " * "test $(first(result.split.test)):$(last(result.split.test)) " * "(event positions, embargo $(result.split.embargo)); evaluate_on `$(config.evaluate_on)`",
     ]
-    if result.model !== nothing
+    if result.manifest["model"] !== nothing
         push!(
             lines,
             "- Model: `$(config.model)` fitted through sequence " *
-            "$(result.model.fitted_through_sequence) (train split only)",
+            "$(result.manifest["model"]["fitted_through_sequence"]) (train split only)",
         )
     end
     push!(
         lines,
         "- Normalization: " * (
-            result.normalizer.fitted ? "RollingZScore fitted on train feature rows" :
-            "not fitted (no train feature rows)"
+            result.manifest["normalization"]["fitted"] ?
+            "RollingZScore fitted on train feature rows" : "not fitted (no train feature rows)"
         ),
     )
     append!(

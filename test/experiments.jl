@@ -704,6 +704,7 @@ end
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
         @test run1.manifest["reproduction"]["command"] === nothing
+        @test length(write_artifacts(run1, joinpath(dir, "external-out"))) == 7
         @test first(run1.snn)["signal"]["marker"] == 1
         busy_dir = mkdir(joinpath(dir, "busy"))
         pidfile =
@@ -952,5 +953,19 @@ end
         @test !haskey(compact["outcome"], "session_end")
         @test haskey(audit["outcome"]["horizons"], "long")
         @test haskey(audit["outcome"]["horizons"], "session_end")
+    end
+end
+
+@testset "publication uses the original normalization snapshot" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        original = deepcopy(result.manifest["normalization"])
+        result.normalizer.fitted = false
+        out = joinpath(dir, "out")
+        write_artifacts(result, out)
+        doc = JSON.parsefile(joinpath(out, "normalization.json"))
+        @test doc["fitted"] === true
+        @test doc["parameters"]["means"] == original["means"]
+        @test occursin("RollingZScore fitted on train", read(joinpath(out, "summary.md"), String))
     end
 end
