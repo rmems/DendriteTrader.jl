@@ -1192,8 +1192,10 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         throw(ArgumentError("comparisons require test-only evaluation"))
     forecast_thresholds =
         [r.config.label_threshold_ticks for r in results if r.config.policy == :forecast]
-    length(unique(forecast_thresholds)) <= 1 ||
-        throw(ArgumentError("experiment label thresholds must match"))
+    (
+        isempty(forecast_thresholds) ||
+        all(t -> t == first(forecast_thresholds), forecast_thresholds)
+    ) || throw(ArgumentError("experiment label thresholds must match"))
     reference = comparison_contract(first(results))
     all(r -> comparison_contract(r) == reference, results) ||
         throw(ArgumentError("experiment inputs and evaluation assumptions must match"))

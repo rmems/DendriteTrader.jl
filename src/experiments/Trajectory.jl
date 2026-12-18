@@ -801,6 +801,7 @@ function _snn_row(
         normalization_available && offline_features !== nothing ? copy(offline_features) : nothing
     outcomes = Dict{String, Any}()
     outcome_end_ts_ns = Dict{String, Any}()
+    outcome_complete_ts_ns = Dict{String, Any}()
     if evaluated && accepted && (submits || !any(i -> i isa CancelIntent, call.intents))
         for spec in horizons
             outcome = _horizon_outcome(
@@ -830,6 +831,12 @@ function _snn_row(
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
                 outcome_end_ts_ns[spec.name] = outcome["end_ts_ns"]
+                outcome_complete_ts_ns[spec.name] =
+                    spec.kind == :wall_ns ?
+                    _checked_i64(
+                        Int128(view.ledger[decision_step].ts_ns) + spec.ns,
+                        "wall deadline",
+                    ) : outcome["end_ts_ns"]
             end
         end
     end
@@ -848,6 +855,7 @@ function _snn_row(
         "decision_target" => target,
         "outcome" => outcomes,
         "outcome_end_ts_ns" => outcome_end_ts_ns,
+        "outcome_complete_ts_ns" => outcome_complete_ts_ns,
     )
 end
 

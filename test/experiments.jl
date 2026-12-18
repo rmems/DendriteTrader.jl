@@ -450,9 +450,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "4a09c4a5f1c08205c9c6f2689df90ada0ae2a43ee9fa94e4a019825bde7731be"
+              "af6297372480c9a095c2c597fab4a7fe35c80d97ea4175a78342366fc658df7b"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "377b215fc15ee3840abf4f0a03186adf5d1a179cdb1fc778343189dfdbe55fd3"
+              "0f3499c6e1870b30b88f4caaf7ccfcf14c259acc18729a286da8679421ac87a4"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -997,6 +997,7 @@ end
         row = only(filter(row -> row["sequence_id"] == 16, result.snn))
         @test haskey(row["outcome"], "wall")
         @test row["outcome_end_ts_ns"]["wall"] == 1765
+        @test row["outcome_complete_ts_ns"]["wall"] == 1775
         @test result.metrics["outcomes"]["validation"]["wall"]["count"] > 0
     end
 end
@@ -1176,6 +1177,11 @@ end
         default_run =
             run_experiment(load_experiment_config(_exp_config(dir; policy = default_policy)))
         @test length(compare_experiments([baseline, default_run])) == 2
+        negative_zero_policy =
+            replace(_EXP_POLICY, "label_threshold_ticks = 0" => "label_threshold_ticks = -0.0")
+        negative_zero =
+            run_experiment(load_experiment_config(_exp_config(dir; policy = negative_zero_policy)))
+        @test length(compare_experiments([baseline, negative_zero])) == 2
         large1 = replace(
             _EXP_POLICY,
             "label_threshold_ticks = 0" => "label_threshold_ticks = 9007199254740992",
