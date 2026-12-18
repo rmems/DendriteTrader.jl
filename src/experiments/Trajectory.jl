@@ -215,6 +215,7 @@ struct _OutcomeView
     orders_by_decision::Dict{Int64, Vector{PaperOrder}}
     realized_by_fill::Dict{String, Int64}
     inventory_by_fill::Dict{String, Int64}
+    fills_by_step::Dict{Int64, Vector{Fill}}
 end
 
 function _combine_windows(left, right)
@@ -245,6 +246,7 @@ function _outcome_view(
         point.kind == :activation && (activation_step[point.ref] = index)
     end
     fills_by_decision = Dict{Int64, Vector{Tuple{Fill, Int64}}}()
+    fills_by_step = Dict{Int64, Vector{Fill}}()
     for fill in fills
         step = if fill.trigger == :activation_sweep
             get(activation_step, fill.order_id, nothing)
@@ -257,6 +259,7 @@ function _outcome_view(
             ),
         )
         push!(get!(fills_by_decision, fill.decision_id, Tuple{Fill, Int64}[]), (fill, step))
+        push!(get!(fills_by_step, step, Fill[]), fill)
     end
     orders_by_decision = Dict{Int64, Vector{PaperOrder}}()
     for order in orders
@@ -323,6 +326,7 @@ function _outcome_view(
         orders_by_decision,
         realized_by_fill,
         inventory_by_fill,
+        fills_by_step,
     )
 end
 
@@ -417,7 +421,13 @@ function _horizon_outcome(
                 first_fill.fill_id,
                 ledger[first_step].inventory_lots,
             )
-            iszero(first_inventory) ? first_step : view.close_after[first_step]
+            same_step = view.fills_by_step[first_step]
+            anchor_index = findfirst(f -> f.fill_id == first_fill.fill_id, same_step)
+            closes_same_step = any(same_step[(anchor_index + 1):end]) do fill
+                inventory = get(view.inventory_by_fill, fill.fill_id, first_inventory)
+                sign(inventory) != sign(first_inventory)
+            end
+            iszero(first_inventory) || closes_same_step ? first_step : view.close_after[first_step]
         end
     else
         _horizon_end_step(view, spec, decision_step)

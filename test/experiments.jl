@@ -637,6 +637,22 @@ end
     @test ex._horizon_outcome(shared_view, close_spec, 1, Int64(1))["end_step"] == 3
     @test ex._horizon_outcome(shared_view, close_spec, 1, Int64(1))["end_reason"] ==
           "horizon_reached"
+    second_fill = Fill("fill-8", 8, 2, Buy, 100, 1, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+    flat_step = [
+        lp(1, -2; equity = 100),
+        lp(2, -2; equity = 100),
+        lp(3, 0; equity = 100),
+        lp(4, 0; equity = 100),
+    ]
+    vflat = ex._outcome_view(
+        flat_step,
+        [entry_fill, second_fill],
+        [order],
+        Dict{String, Int64}(),
+        Dict(entry_fill.fill_id => Int64(-1), second_fill.fill_id => Int64(0)),
+    )
+    @test ex._horizon_outcome(vflat, close_spec, 1, Int64(1))["end_step"] == 3
+    @test ex._horizon_outcome(vflat, close_spec, 1, Int64(2))["end_step"] == 3
     closed = [pending; lp(5, 0; equity = 100)]
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
