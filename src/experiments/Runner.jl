@@ -262,7 +262,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         throw(ArgumentError("outcome horizon names must be unique"))
     if config.policy == :forecast &&
        config.order_lots <= config.limits.max_order_lots &&
-       config.policy_max_inventory_lots > config.limits.max_order_lots
+       min(config.policy_max_inventory_lots, config.limits.max_inventory_lots) >
+       config.limits.max_order_lots
         throw(
             ArgumentError(
                 "forecast full exits require max_order_lots at least policy max_inventory_lots",

@@ -599,6 +599,39 @@ end
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_reason"] == "horizon_reached"
+    event = _exp_bd(1, 10, Bid, 100, 1)
+    book = BookSnapshot(:SIM, "XYZ", 10, 10, 1, [Int64(100) => Int64(1)], [Int64(102) => Int64(1)])
+    call = TrajectoryCall(
+        1,
+        10,
+        1,
+        10,
+        event,
+        book,
+        nothing,
+        2,
+        1000,
+        nothing,
+        Union{OrderIntent, CancelIntent}[intent],
+    )
+    record =
+        DecisionRecord(1, 10, 10, 1, :submit, 7, Buy, 1, 100, :gtc, false, "", true, nothing, 20, 2)
+    compact(view, end_step) = ex._snn_row(
+        call,
+        :test,
+        [record],
+        view,
+        [close_spec],
+        1,
+        RollingZScore(),
+        "test",
+        true,
+        true,
+        end_step,
+        true,
+    )
+    @test !haskey(compact(v, 4)["outcome"], "close")
+    @test haskey(compact(v2, 5)["outcome"], "close")
 
     # Split sizes that do not cover the session leave an "unused" tail rather
     # than mislabeled embargo events.
@@ -836,6 +869,10 @@ end
     mktempdir() do dir
         config = load_experiment_config(_exp_config(dir; risk = "max_order_lots = 2"))
         @test_throws ArgumentError run_experiment(config)
+        capped = load_experiment_config(
+            _exp_config(dir; risk = "max_order_lots = 2\nmax_inventory_lots = 2"),
+        )
+        @test run_experiment(capped) isa ExperimentResult
     end
 end
 
