@@ -775,12 +775,30 @@ end
         manifest = joinpath(dir, "Custom.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
         @test provenance(project) == (
-            Dict("Example" => [Dict("uuid" => nothing, "version" => "1.2.3", "path" => nothing)]),
+            Dict(
+                "Example" => [
+                    Dict(
+                        "uuid" => nothing,
+                        "version" => "1.2.3",
+                        "path" => nothing,
+                        "git_tree_sha1" => nothing,
+                    ),
+                ],
+            ),
             bytes2hex(sha256(read(manifest))),
         )
         write(manifest, "[[Example]]\nversion = \"2.0.0\"\n")
         @test provenance(project) == (
-            Dict("Example" => [Dict("uuid" => nothing, "version" => "2.0.0", "path" => nothing)]),
+            Dict(
+                "Example" => [
+                    Dict(
+                        "uuid" => nothing,
+                        "version" => "2.0.0",
+                        "path" => nothing,
+                        "git_tree_sha1" => nothing,
+                    ),
+                ],
+            ),
             bytes2hex(sha256(read(manifest))),
         )
         write(
@@ -789,8 +807,8 @@ end
         )
         deps, _ = provenance(project)
         @test deps["Example"] == [
-            Dict("uuid" => "a", "version" => "1", "path" => nothing),
-            Dict("uuid" => "b", "version" => "2", "path" => nothing),
+            Dict("uuid" => "a", "version" => "1", "path" => nothing, "git_tree_sha1" => nothing),
+            Dict("uuid" => "b", "version" => "2", "path" => nothing, "git_tree_sha1" => nothing),
         ]
     end
 end
@@ -1646,10 +1664,29 @@ end
             "loaded_dependencies_match",
             "manifest_toml_sha256",
         )
-        environment = Dict(key => code[key] for key in keys)
-        second_run.manifest["hashes"]["environment_sha256"] =
-            bytes2hex(sha256(DendriteTrader.Experiments._canon(environment)))
+        for (run, path, digest) in
+            ((first_run, "checkout-a", "manifest-a"), (second_run, "checkout-b", "manifest-b"))
+            c = run.manifest["code"]
+            c["dependencies"]["DendriteTrader"] = [
+                Dict(
+                    "uuid" => "package",
+                    "version" => "1",
+                    "path" => path,
+                    "git_tree_sha1" => nothing,
+                ),
+            ]
+            c["manifest_toml_sha256"] = digest
+            c["loaded_manifest_sha256"] = digest
+            run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+                sha256(DendriteTrader.Experiments._canon(Dict(key => c[key] for key in keys))),
+            )
+        end
         @test length(compare_experiments([first_run, second_run])) == 2
+        code["dependencies"]["JSON"][1]["git_tree_sha1"] = "different-tree"
+        second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+            sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+        )
+        @test_throws ArgumentError compare_experiments([first_run, second_run])
     end
 end
 

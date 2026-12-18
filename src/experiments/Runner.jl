@@ -154,6 +154,7 @@ function _dependency_provenance(project = Base.active_project())
                     "uuid" => get(entry, "uuid", nothing),
                     "version" => get(entry, "version", nothing),
                     "path" => get(entry, "path", nothing),
+                    "git_tree_sha1" => get(entry, "git-tree-sha1", nothing),
                 ) for entry in entries
             ] for (name, entries) in get(parsed, "deps", parsed) if
             entries isa AbstractVector && !isempty(entries)
@@ -912,9 +913,17 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("loaded source differs from source on disk"))
         bytes2hex(sha256(_canon(environment))) == result.manifest["hashes"]["environment_sha256"] ||
             throw(ArgumentError("experiment environment changed since the run"))
-        comparison_environment = copy(environment)
+        comparison_environment = deepcopy(environment)
         delete!(comparison_environment, "loaded_project")
         delete!(comparison_environment, "active_project")
+        delete!(comparison_environment, "loaded_manifest_sha256")
+        delete!(comparison_environment, "manifest_toml_sha256")
+        dependencies = comparison_environment["dependencies"]
+        if dependencies !== nothing && haskey(dependencies, "DendriteTrader")
+            for entry in dependencies["DendriteTrader"]
+                entry["path"] = nothing
+            end
+        end
         config = result.config
         return _canon(
             Dict(
