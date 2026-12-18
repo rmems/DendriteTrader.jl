@@ -1350,7 +1350,8 @@ end
                 ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
                 nothing
             end
-        result = run_experiment(load_experiment_config(path); decide)
+        result =
+            run_experiment(load_experiment_config(path); decide, signal = _ -> Dict("probe" => 1))
         @test !(16 in called)
         @test isempty(result.simulation.orders)
         row = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
@@ -1360,6 +1361,10 @@ end
             isnothing(compact[key]) for
             key in ("features", "raw_features", "offline_train_normalized_features")
         )
+        prediction = only(filter(row -> row["sequence"] == 16, result.predictions))
+        @test only(filter(call -> call.info_sequence == 16, result.calls)).signal !== nothing
+        @test prediction["features"] === nothing
+        @test prediction["forecast"] === nothing
     end
 end
 

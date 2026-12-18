@@ -790,7 +790,16 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             trajectories[end]["market"]["recorded_receive_ts_ns"] =
                 recorded_receipts[call.info_sequence]
         end
-        push!(predictions, _prediction_row(call, call_phase, records, placeholder_run_id))
+        push!(
+            predictions,
+            _prediction_row(
+                call,
+                call_phase,
+                records,
+                placeholder_run_id,
+                step <= segment_ends[call.info_sequence],
+            ),
+        )
         push!(
             snn,
             _snn_row(

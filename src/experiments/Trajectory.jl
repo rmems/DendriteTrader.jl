@@ -751,7 +751,7 @@ function _trajectory_row(
     )
 end
 
-function _prediction_row(call, phase, records, run_id)
+function _prediction_row(call, phase, records, run_id, observed_in_phase)
     return Dict{String, Any}(
         "record_type" => PREDICTION_RECORD_TYPE,
         "schema_version" => 1,
@@ -762,8 +762,10 @@ function _prediction_row(call, phase, records, run_id)
         "sequence" => call.info_sequence,
         "decision_ts_ns" => call.decision_ts_ns,
         "exchange_ts_ns" => call.info_exchange_ts_ns,
-        "features" => call.features === nothing ? nothing : _features_dict(call.features),
-        "forecast" => call.signal,
+        "features" =>
+            !observed_in_phase || call.features === nothing ? nothing :
+            _features_dict(call.features),
+        "forecast" => observed_in_phase ? call.signal : nothing,
         "action" => _decision_action(call),
         "accepted" => count(r -> r.accepted, records),
         "rejected" => count(r -> !r.accepted, records),
