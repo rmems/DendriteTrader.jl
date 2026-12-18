@@ -68,6 +68,8 @@ function _market_dict(call::TrajectoryCall)
             ),
         "best_bid_ticks" => bid,
         "best_ask_ticks" => ask,
+        "bids" => [[price, size] for (price, size) in snap.bids],
+        "asks" => [[price, size] for (price, size) in snap.asks],
         "spread_ticks" => bid === nothing || ask === nothing ? nothing : ask - bid,
         "mid_ticks" =>
             bid === nothing || ask === nothing ? nothing : Float64(Int128(bid) + Int128(ask)) / 2,

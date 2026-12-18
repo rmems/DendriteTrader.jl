@@ -566,8 +566,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             observed.exchange_ts_ns,
             observed.receive_ts_ns,
             observed.sequence,
-            observed.bids[1:min(end, 1)],
-            observed.asks[1:min(end, 1)],
+            config.policy == :external ? copy(observed.bids) : observed.bids[1:min(end, 1)],
+            config.policy == :external ? copy(observed.asks) : observed.asks[1:min(end, 1)],
         )
         features = ctx.features
         if features !== nothing

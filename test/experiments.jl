@@ -444,9 +444,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "107e5859498cd93f9bcb01c555cf4dec0f65b582181b1a8ff7ea5e80d67ba616"
+              "9321e7771174cdef19ca1c6bd90ff2f383d7a2c45644d91461597520af55fb50"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "bd80da20754cf34caff914bf519c1a74ed04ad42ec6cb41469936b3ef02e8341"
+              "1d6948d7b22ed34b7bdeb4546cefe21175d982286a301a5f8024d692d2af61e7"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -840,6 +840,28 @@ end
             "- Events: $events; decisions: $decisions",
             read(joinpath(outdir, "summary.md"), String),
         )
+    end
+end
+
+@testset "wall horizons require market coverage" begin
+    mktempdir() do dir
+        horizons =
+            "[[outcomes.horizons]]\nname = \"covered\"\nkind = \"wall_ns\"\nns = 40\n" *
+            "[[outcomes.horizons]]\nname = \"uncovered\"\nkind = \"wall_ns\"\nns = 45\n"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        result = run_experiment(load_experiment_config(path); decide = _ -> nothing)
+        audit =
+            only(filter(row -> row["info_sequence"] == 23, result.trajectories))["outcome"]["horizons"]
+        @test audit["covered"]["market_covered"]
+        @test !audit["uncovered"]["market_covered"]
+        compact = only(filter(row -> row["sequence_id"] == 23, result.snn))["outcome"]
+        @test haskey(compact, "covered")
+        @test !haskey(compact, "uncovered")
+        @test result.metrics["outcomes"]["test"]["uncovered"]["uncovered_windows"] == 1
     end
 end
 
@@ -1344,7 +1366,11 @@ end
         result = run_experiment(load_experiment_config(path); decide)
         @test max_depth[] > 1
         @test all(s -> length(s.bids) <= 1 && length(s.asks) <= 1, result.snapshots)
-        @test all(c -> length(c.snapshot.bids) <= 1 && length(c.snapshot.asks) <= 1, result.calls)
+        @test any(c -> length(c.snapshot.bids) > 1 || length(c.snapshot.asks) > 1, result.calls)
+        call = first(filter(c -> length(c.snapshot.bids) > 1, result.calls))
+        market =
+            only(filter(row -> row["info_sequence"] == call.info_sequence, result.trajectories))["market"]
+        @test market["bids"] == [[price, size] for (price, size) in call.snapshot.bids]
         @test only(filter(row -> row["info_sequence"] == 19, result.trajectories))["market"]["best_bid_ticks"] !==
               nothing
     end
