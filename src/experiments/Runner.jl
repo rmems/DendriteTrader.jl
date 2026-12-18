@@ -895,16 +895,14 @@ _metadata_hash(manifest) = bytes2hex(
     sha256(
         _canon(
             Dict(
-                key => manifest[key] for key in (
-                    "dataset",
-                    "policy",
-                    "splits",
-                    "config",
-                    "diagnostics",
-                    "reproduction",
-                    "model",
-                    "seeds",
-                    "initial_cash_subunits",
+                key => value for (key, value) in manifest if key ∉ (
+                    "code",
+                    "hashes",
+                    "effective_outcome_horizons",
+                    "normalization",
+                    "assumptions",
+                    "artifacts",
+                    "timing",
                 )
             ),
         ),

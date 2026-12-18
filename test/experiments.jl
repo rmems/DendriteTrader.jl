@@ -1794,3 +1794,13 @@ end
         @test_throws ArgumentError compare_experiments([result])
     end
 end
+
+@testset "publication rejects modified run id" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["run_id"] = "run-other"
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+    end
+end
