@@ -941,6 +941,9 @@ end
     @test isempty(
         DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"],
     )
+    validation["decision"]["intents"] = [Dict("action" => "submit")]
+    @test DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"]["events"]["count"] ==
+          1
     @test isempty(
         DendriteTrader.Experiments._outcome_aggregates([row("horizon_reached", 10)], [spec], [2]),
     )
