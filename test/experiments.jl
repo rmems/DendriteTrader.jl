@@ -1929,6 +1929,7 @@ end
             "julia_threads",
             "julia_interactive_threads",
             "active_extensions",
+            "extensions_unchanged",
             "os",
             "arch",
             "blas_backend",
@@ -1997,6 +1998,7 @@ end
             "julia_threads",
             "julia_interactive_threads",
             "active_extensions",
+            "extensions_unchanged",
             "os",
             "arch",
             "blas_backend",
@@ -2066,6 +2068,12 @@ end
             @test_throws ArgumentError compare_experiments([reseal(second_run)])
             code["blas_backend"][field] = true
         end
+        code["extensions_unchanged"] = false
+        second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+            sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+        )
+        @test_throws ArgumentError compare_experiments([reseal(second_run)])
+        code["extensions_unchanged"] = true
         library = first(code["blas_backend"]["libraries"])
         digest = library["sha256"]
         library["sha256"] = nothing

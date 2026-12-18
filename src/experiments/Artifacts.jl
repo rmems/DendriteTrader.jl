@@ -241,6 +241,7 @@ function _publish_artifacts(result, output)
             "julia_threads",
             "julia_interactive_threads",
             "active_extensions",
+            "extensions_unchanged",
             "os",
             "arch",
             "blas_backend",

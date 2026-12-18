@@ -280,6 +280,19 @@ function _loaded_dependencies_match(deps)
     return true
 end
 
+function _active_extensions(deps)
+    loaded_modules = lock(Base.require_lock) do
+        collect(Base.loaded_modules)
+    end
+    return deps === nothing ? String[] :
+           sort([
+        string(id.uuid) * ":" * id.name for (id, mod) in loaded_modules if !haskey(deps, id.name) &&
+            !Base.is_stdlib(id) &&
+            pathof(mod) !== nothing &&
+            _verified_extension(id, mod, loaded_modules, deps)
+    ])
+end
+
 function _code_provenance()
     root = realpath(dirname(dirname(@__DIR__)))
     git_root = _git("rev-parse", "--show-toplevel")
@@ -289,18 +302,7 @@ function _code_provenance()
     dirty = matching_root ? _git("status", "--porcelain") : nothing
     version = Base.pkgversion(parentmodule(@__MODULE__))
     deps, manifest_sha = _dependency_provenance()
-    loaded_modules = lock(Base.require_lock) do
-        collect(Base.loaded_modules)
-    end
-    active_extensions =
-        deps === nothing ? String[] :
-        sort([
-            string(id.uuid) * ":" * id.name for
-            (id, mod) in loaded_modules if !haskey(deps, id.name) &&
-                !Base.is_stdlib(id) &&
-                pathof(mod) !== nothing &&
-                _verified_extension(id, mod, loaded_modules, deps)
-        ])
+    active_extensions = _active_extensions(deps)
     return Dict{String, Any}(
         "julia_version" => string(VERSION),
         "package" => "DendriteTrader",
@@ -574,6 +576,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         return blas_backend
     end
     blas_backend = capture_blas_backend()
+    initial_extensions = _active_extensions(first(_dependency_provenance()))
     model = _build_model(config)
     if model !== nothing
         isempty(train_rows) && throw(
@@ -950,6 +953,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         calls,
     )
     manifest["code"]["blas_backend"] = blas_backend
+    manifest["code"]["extensions_unchanged"] =
+        initial_extensions == manifest["code"]["active_extensions"]
     if bytes2hex(sha256(_canon(_effective_horizons(config.horizons)))) !=
        config.source_horizons_hash
         manifest["reproduction"]["command"] = nothing
@@ -989,6 +994,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "julia_interactive_threads" =>
                         manifest["code"]["julia_interactive_threads"],
                     "active_extensions" => manifest["code"]["active_extensions"],
+                    "extensions_unchanged" => manifest["code"]["extensions_unchanged"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
                     "blas_backend" => manifest["code"]["blas_backend"],
@@ -1098,6 +1104,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "julia_threads" => result.manifest["code"]["julia_threads"],
             "julia_interactive_threads" => result.manifest["code"]["julia_interactive_threads"],
             "active_extensions" => result.manifest["code"]["active_extensions"],
+            "extensions_unchanged" => result.manifest["code"]["extensions_unchanged"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
             "blas_backend" => result.manifest["code"]["blas_backend"],
@@ -1113,6 +1120,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         )
         environment["loaded_dependencies_match"] ||
             throw(ArgumentError("loaded dependencies differ from active manifest"))
+        environment["extensions_unchanged"] ||
+            throw(ArgumentError("active package extensions changed during the run"))
         environment["blas_backend"]["all_forwards_attributed"] ||
             throw(ArgumentError("BLAS contains unattributed routine targets"))
         environment["blas_backend"]["unchanged_during_run"] ||
