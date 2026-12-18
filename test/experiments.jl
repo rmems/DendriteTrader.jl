@@ -1920,5 +1920,28 @@ end
         @test any(i -> i["action"] == "cancel" && i["accepted"], row["decision"]["intents"])
         @test any(i -> i["action"] == "submit" && !i["accepted"], row["decision"]["intents"])
         @test isempty(row["outcome"]["horizons"])
+        decide_post =
+            ctx -> begin
+                if ctx.info_sequence == 13
+                    OrderIntent(Buy, 1, 10000; time_in_force = :ioc)
+                elseif ctx.info_sequence == 14
+                    OrderIntent(Buy, 1, 99)
+                elseif ctx.info_sequence == 15
+                    [
+                        CancelIntent(only(ctx.open_orders).order_id),
+                        OrderIntent(Buy, 1, 10000; post_only = true),
+                    ]
+                else
+                    nothing
+                end
+            end
+        post = run_experiment(load_experiment_config(path); decide = decide_post)
+        post_row = only(filter(row -> row["info_sequence"] == 15, post.trajectories))
+        @test any(i -> i["action"] == "cancel" && i["accepted"], post_row["decision"]["intents"])
+        @test any(
+            i -> i["action"] == "submit" && i["venue_status"] == "rejected",
+            post_row["decision"]["intents"],
+        )
+        @test isempty(post_row["outcome"]["horizons"])
     end
 end

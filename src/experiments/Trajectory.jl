@@ -595,7 +595,12 @@ function _outcome_dict(call, records, view::_OutcomeView, horizons, decision_ste
     status =
         _decision_status(call, records, decision_fills, _decision_orders(view, call.decision_id))
     submit_records = [r for r in records if r.action == :submit]
-    all_submissions_rejected = !isempty(submit_records) && all(r -> !r.accepted, submit_records)
+    orders = _decision_orders(view, call.decision_id)
+    all_submissions_rejected =
+        !isempty(submit_records) && all(submit_records) do record
+            !record.accepted ||
+            any(order -> order.order_id == record.order_id && _venue_rejected(order), orders)
+        end
     if status == "rejected" ||
        status == "rejected_at_activation" ||
        (all_submissions_rejected && isempty(decision_fills))
