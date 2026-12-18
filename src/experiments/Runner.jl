@@ -715,6 +715,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
+    manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
     return ExperimentResult(
         config,
         session,

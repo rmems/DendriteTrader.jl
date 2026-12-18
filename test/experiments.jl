@@ -1365,3 +1365,13 @@ end
         end
     end
 end
+
+@testset "publication rejects mutated compact trajectory" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.snn[1]["decision_target"] = "buy"
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+    end
+end
