@@ -1513,6 +1513,26 @@ end
     end
 end
 
+@testset "blocked cancellation preserves rejection reason" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        write(path, replace(read(path, String), "cancel_ns = 5" => "cancel_ns = 120"))
+        result = run_experiment(
+            load_experiment_config(path);
+            decide = ctx -> ctx.info_sequence == 16 ? CancelIntent(999) : nothing,
+        )
+        row = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
+        blocked = only(row["decision"]["phase_blocked_intents"])
+        @test blocked["order_id"] == 999
+        @test blocked["accepted"] === false
+        @test blocked["cancellation_reason"] == "cancel_unknown_or_terminal"
+        @test only(filter(record -> record.action == :cancel, result.simulation.decisions)).reason ==
+              blocked["cancellation_reason"]
+    end
+end
+
 @testset "validation orders can remain exposed in continuous test" begin
     mktempdir() do dir
         splits =

@@ -826,11 +826,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         throw(ErrorException("decision ledger and captured calls diverged"))
     records_by_decision = Dict{Int64, Vector{DecisionRecord}}()
     blocked_submits = Dict{Int64, Vector{DecisionRecord}}()
+    blocked_cancels = Dict{Int64, Vector{DecisionRecord}}()
     for record in result.decisions
         delay = record.action == :submit ? config.latency.order_entry_ns : config.latency.cancel_ns
         if Int128(record.decision_ts_ns) + delay >= phase_deadlines[record.info_sequence]
-            record.action == :submit &&
-                push!(get!(blocked_submits, record.decision_id, DecisionRecord[]), record)
+            blocked = record.action == :submit ? blocked_submits : blocked_cancels
+            push!(get!(blocked, record.decision_id, DecisionRecord[]), record)
             continue
         end
         push!(get!(records_by_decision, record.decision_id, DecisionRecord[]), record)
@@ -907,6 +908,15 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             row["submission_reason"] = record.reason
             row["venue_status"] = String(order.status)
             row["venue_terminal_reason"] = order.terminal_reason
+        end
+        cancel_rows = filter(
+            row -> row["action"] == "cancel",
+            trajectories[end]["decision"]["phase_blocked_intents"],
+        )
+        for (row, record) in
+            zip(cancel_rows, get(blocked_cancels, call.decision_id, DecisionRecord[]))
+            row["accepted"] = record.accepted
+            row["cancellation_reason"] = record.reason
         end
         if config.feed isa FixedFeedDelay
             trajectories[end]["market"]["recorded_receive_ts_ns"] =
