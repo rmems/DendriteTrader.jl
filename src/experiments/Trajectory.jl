@@ -640,6 +640,7 @@ function _snn_row(
                 Int128(view.ledger[decision_step].ts_ns) + spec.ns <=
                 view.ledger[last(view.venue_indices)].ts_ns
             if outcome["end_reason"] == "horizon_reached" &&
+               outcome["paper_pnl_subunits"] !== nothing &&
                covered &&
                outcome["end_step"] <= phase_end &&
                (!submits || outcome["decision_fills"] > 0)

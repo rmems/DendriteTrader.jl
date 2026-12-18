@@ -766,13 +766,15 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
                 "split" =>
                     [config.train_size, config.validation_size, config.test_size, config.embargo],
                 "horizon_events" => config.horizon_events,
-                "label_threshold_ticks" => config.label_threshold_ticks,
                 "outcomes" => result.manifest["effective_outcome_horizons"],
             ),
         )
     end
     all(r -> r.config.evaluate_on == :test, results) ||
         throw(ArgumentError("comparisons require test-only evaluation"))
+    threshold = first(results).config.label_threshold_ticks
+    all(r -> r.config.label_threshold_ticks == threshold, results) ||
+        throw(ArgumentError("experiment label thresholds must match"))
     reference = comparison_contract(first(results))
     all(r -> comparison_contract(r) == reference, results) ||
         throw(ArgumentError("experiment inputs and evaluation assumptions must match"))

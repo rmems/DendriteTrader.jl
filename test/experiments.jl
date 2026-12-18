@@ -855,6 +855,21 @@ end
         @test table[1]["test_outcomes"] == baseline.metrics["outcomes"]["test"]
         @test haskey(baseline.metrics["outcomes"], "validation")
         @test [entry["model"] for entry in table] == ["imbalance", "stationary"]
+        default_policy = replace(_EXP_POLICY, "label_threshold_ticks = 0\n" => "")
+        default_run =
+            run_experiment(load_experiment_config(_exp_config(dir; policy = default_policy)))
+        @test length(compare_experiments([baseline, default_run])) == 2
+        large1 = replace(
+            _EXP_POLICY,
+            "label_threshold_ticks = 0" => "label_threshold_ticks = 9007199254740992",
+        )
+        large2 = replace(
+            _EXP_POLICY,
+            "label_threshold_ticks = 0" => "label_threshold_ticks = 9007199254740993",
+        )
+        run1 = run_experiment(load_experiment_config(_exp_config(dir; policy = large1)))
+        run2 = run_experiment(load_experiment_config(_exp_config(dir; policy = large2)))
+        @test_throws ArgumentError compare_experiments([run1, run2])
         path = _exp_config(dir)
         digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
         write(path, replace(read(path, String), "[data]" => "[data]\nsha256 = \"$digest\""))
@@ -1236,5 +1251,35 @@ end
         replacement = _exp_event_json(_exp_tp(17, 1750, Sell, 102, 4))
         write(session, replace(data, old => replacement))
         @test_throws ArgumentError run_experiment(load_experiment_config(path))
+    end
+end
+
+@testset "unvalued outcomes are absent from compact rewards" begin
+    mktempdir() do dir
+        horizons = "[[outcomes.horizons]]\nname = \"one\"\nkind = \"events\"\nn = 1"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        session = joinpath(dir, "session.jsonl")
+        events = _exp_events()
+        for i in eachindex(events)
+            event = events[i]
+            if event isa BookDelta && event.side == Bid
+                events[i] = _exp_tp(event.sequence, event.exchange_ts_ns, Buy, 102, 1)
+            end
+        end
+        write(session, join(_exp_event_json.(events), "\n") * "\n")
+        decide =
+            ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test !isempty(result.simulation.fills)
+        audit = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
+        compact = only(filter(row -> row["sequence_id"] == 19, result.snn))
+        @test audit["outcome"]["horizons"]["one"]["paper_pnl_subunits"] === nothing
+        @test !haskey(compact["outcome"], "one")
+        @test !haskey(compact["outcome_end_ts_ns"], "one")
     end
 end
