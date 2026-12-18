@@ -358,7 +358,10 @@ function _outcome_view(
     tree = fill(empty_node, 2 * tree_size)
     for i in 1:n
         value = ledger[i].equity_subunits
-        value === nothing || (tree[tree_size + i - 1] = (value, value, Int64(0), Int64(1)))
+        prefix = get(fill_prefix_windows, Int64(i), NTuple{4, Int64}[])
+        node = isempty(prefix) ? empty_node : last(prefix)
+        value === nothing || (node = _combine_windows(node, (value, value, Int64(0), Int64(1))))
+        tree[tree_size + i - 1] = node
     end
     for i in (tree_size - 1):-1:1
         tree[i] = _combine_windows(tree[2 * i], tree[2 * i + 1])
@@ -440,14 +443,6 @@ end
 # window without allocating a copy.
 function _window_extremes(view::_OutcomeView, decision_step::Int, end_index::Int)
     ledger = view.ledger
-    if end_index == length(ledger)
-        return (
-            view.suffix_min_equity[decision_step],
-            view.suffix_max_equity[decision_step],
-            view.suffix_window_drawdown[decision_step],
-            view.suffix_equity_count[decision_step],
-        )
-    end
     left = view.tree_size + decision_step - 1
     right = view.tree_size + end_index - 1
     empty_node = (typemax(Int64), typemin(Int64), Int64(0), Int64(0))

@@ -760,6 +760,29 @@ end
     half_result = ex._horizon_outcome(vh, close_spec, 1, Int64(99))
     @test half_result["max_drawdown_subunits"] == 2
     @test half_result["max_adverse_excursion_subunits"] == -2
+    final_fill = Fill("final", 3, 3, Sell, 100, 1, :maker, 0, 0, 40, 40, 20, 10, 10, 1, :trade, 4)
+    earlier_audit = Dict{String, Any}(
+        "prefix-1" => (cash_after = Int64(298 - 2 * marked_value), inventory_after = Int64(2)),
+        "prefix-2" => (cash_after = Int64(300 - marked_value), inventory_after = Int64(1)),
+        "final" => (cash_after = Int64(300), inventory_after = Int64(0)),
+    )
+    earlier_ledger = [
+        lp(1, 3; equity = 300, mark = 100),
+        lp(2, 3; equity = 300, mark = 100),
+        lp(3, 1; equity = 300, mark = 100),
+        lp(4, 0; equity = 300, mark = 100),
+    ]
+    ve = ex._outcome_view(
+        earlier_ledger,
+        [prefix_fills[1:2]; final_fill],
+        PaperOrder[],
+        Dict{String, Int64}(),
+        Dict("prefix-1" => Int64(2), "prefix-2" => Int64(1), "final" => Int64(0)),
+        earlier_audit,
+    )
+    earlier_result = ex._horizon_outcome(ve, close_spec, 1, Int64(99))
+    @test earlier_result["max_drawdown_subunits"] == 2
+    @test earlier_result["max_adverse_excursion_subunits"] == -2
     reverse_fill =
         Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
     vreversed = ex._outcome_view(
