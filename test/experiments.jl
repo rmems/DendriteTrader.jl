@@ -845,6 +845,9 @@ end
         stationary = run_experiment(stationary_config)
         table = compare_experiments([baseline, stationary])
         @test length(table) == 2
+        @test table[1]["signal_sources"] !== baseline.manifest["policy"]["signal_sources"]
+        push!(table[1]["signal_sources"], Dict("test_mutation" => true))
+        @test table[1]["signal_sources"] != baseline.manifest["policy"]["signal_sources"]
         @test table[1]["forecast_evaluation"]["count"] > 0
         @test table[2]["forecast_evaluation"]["count"] > 0
         @test table[1]["diagnostics"] == baseline.metrics["diagnostics"]

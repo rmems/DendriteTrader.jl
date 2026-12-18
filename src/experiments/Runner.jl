@@ -764,7 +764,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "run_id" => r.run_id,
             "policy" => String(r.config.policy),
             "model" => r.config.model === nothing ? nothing : String(r.config.model),
-            "signal_sources" => r.manifest["policy"]["signal_sources"],
+            "signal_sources" => deepcopy(r.manifest["policy"]["signal_sources"]),
             "simulation" => deepcopy(r.metrics["simulation"]),
             "diagnostics" => deepcopy(r.metrics["diagnostics"]),
             "forecast_evaluation" =>
