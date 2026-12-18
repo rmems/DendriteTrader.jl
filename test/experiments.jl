@@ -578,6 +578,11 @@ end
         close_spec,
         1,
     ) == 2
+    # Reversing from long to short closes the old position even without a flat step.
+    reversed = [lp(1, 0), lp(2, 1), lp(3, -1), lp(4, -1)]
+    @test ex._horizon_end_step(outcome_view(reversed), close_spec, 1) == 3
+    @test ex._horizon_end_step(outcome_view(reversed), close_spec, 2) == 3
+    @test ex._horizon_end_step(outcome_view(reversed), close_spec, 3) === nothing
     # Never leaves flat: falls back to session end.
     ledger_flat = [lp(1, 0), lp(2, 0)]
     @test DendriteTrader.Experiments._horizon_end_step(outcome_view(ledger_flat), close_spec, 1) ===

@@ -261,17 +261,19 @@ function _outcome_view(ledger, fills, orders, realized_by_fill)
     suffix_dd = Vector{Int64}(undef, n)
     suffix_count = Vector{Int64}(undef, n)
     close_after = Vector{Union{Nothing, Int}}(undef, n)
-    next_flat = nothing
+    next_change = nothing
     next_open_close = nothing
     min_equity, max_equity = typemax(Int64), typemin(Int64)
     window_dd, count, min_after = Int64(0), Int64(0), typemax(Int64)
     for index in n:-1:1
+        if index < n && sign(ledger[index].inventory_lots) != sign(ledger[index + 1].inventory_lots)
+            next_change = index + 1
+        end
         if ledger[index].inventory_lots == 0
             close_after[index] = next_open_close
-            next_flat = index
         else
-            close_after[index] = next_flat
-            next_open_close = next_flat
+            close_after[index] = next_change
+            next_open_close = next_change
         end
         equity = ledger[index].equity_subunits
         # Pairs introduced at this index give drawdown e_index - min_{j>index} e_j;
