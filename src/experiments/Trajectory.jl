@@ -361,7 +361,10 @@ function _horizon_outcome(
     ledger = view.ledger
     resolved = if spec.kind == :session_end && session_end_step !== nothing
         session_end_step
-    elseif spec.kind == :close && iszero(ledger[decision_step].inventory_lots)
+    elseif spec.kind == :close && (
+        !isempty(_decision_orders(view, decision_id)) ||
+        iszero(ledger[decision_step].inventory_lots)
+    )
         fills = _decision_fills(view, decision_id)
         if isempty(fills)
             nothing

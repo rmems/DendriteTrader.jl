@@ -622,20 +622,18 @@ scores are represented by `nothing`.
 function compare_experiments(results::AbstractVector{ExperimentResult})
     isempty(results) && throw(ArgumentError("at least one experiment is required"))
     function comparison_contract(result)
-        config = deepcopy(result.config.source)
-        delete!(config, "name")
-        delete!(config, "policy")
-        if haskey(config, "data")
-            delete!(config["data"], "session")
-            delete!(config["data"], "sha256")
-        end
+        config = result.config
         return _canon(
             Dict(
                 "dataset" => result.dataset_sha256,
-                "experiment" => config,
-                "horizon_events" => result.config.horizon_events,
-                "label_threshold_ticks" => result.config.label_threshold_ticks,
-                "outcomes" => _effective_horizons(result.config.horizons),
+                "simulation" => result.simulation.assumptions,
+                "initial_cash_subunits" => result.simulation.initial_cash_subunits,
+                "seed" => string(config.seed),
+                "split" =>
+                    [config.train_size, config.validation_size, config.test_size, config.embargo],
+                "horizon_events" => config.horizon_events,
+                "label_threshold_ticks" => config.label_threshold_ticks,
+                "outcomes" => _effective_horizons(config.horizons),
             ),
         )
     end

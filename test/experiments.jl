@@ -776,6 +776,16 @@ end
         write(path, replace(read(path, String), "[data]" => "[data]\nsha256 = \"$digest\""))
         pinned = run_experiment(load_experiment_config(path))
         @test length(compare_experiments([baseline, pinned])) == 2
+        explicit = _exp_config(dir)
+        write(explicit, replace(read(explicit, String), "[fees]" => "[fill]\nseed = 7\n[fees]"))
+        @test length(
+            compare_experiments([baseline, run_experiment(load_experiment_config(explicit))]),
+        ) == 2
+        write(explicit, replace(read(explicit, String), "seed = 7\n[fees]" => "seed = 8\n[fees]"))
+        @test_throws ArgumentError compare_experiments([
+            baseline,
+            run_experiment(load_experiment_config(explicit)),
+        ])
         @test_throws ArgumentError compare_experiments(ExperimentResult[])
         different = load_experiment_config(
             _exp_config(dir; splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")),
