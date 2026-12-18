@@ -1190,8 +1190,9 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
     end
     all(r -> r.config.evaluate_on == :test, results) ||
         throw(ArgumentError("comparisons require test-only evaluation"))
-    threshold = first(results).config.label_threshold_ticks
-    all(r -> r.config.label_threshold_ticks == threshold, results) ||
+    forecast_thresholds =
+        [r.config.label_threshold_ticks for r in results if r.config.policy == :forecast]
+    length(unique(forecast_thresholds)) <= 1 ||
         throw(ArgumentError("experiment label thresholds must match"))
     reference = comparison_contract(first(results))
     all(r -> comparison_contract(r) == reference, results) ||

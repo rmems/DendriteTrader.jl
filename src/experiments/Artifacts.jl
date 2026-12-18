@@ -143,9 +143,10 @@ function _summary_md(result::ExperimentResult)
         )
         for phase in ("validation", "test"), name in sort!(collect(keys(outcomes[phase])))
             aggregate = outcomes[phase][name]
+            escaped_name = replace(name, "|" => "\\|", '\n' => ' ', '\r' => ' ')
             push!(
                 lines,
-                "| $phase | $name | $(aggregate["count"]) | " *
+                "| $phase | $escaped_name | $(aggregate["count"]) | " *
                 "$(aggregate["mean_window_pnl_subunits"] === nothing ? "n/a" : round(aggregate["mean_window_pnl_subunits"]; digits = 2)) | " *
                 "$(aggregate["positive_window_fraction"] === nothing ? "n/a" : round(aggregate["positive_window_fraction"]; digits = 4)) |",
             )

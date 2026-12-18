@@ -1001,6 +1001,20 @@ end
     end
 end
 
+@testset "summary escapes horizon names" begin
+    mktempdir() do dir
+        horizons = "[[outcomes.horizons]]\nname = \"buy|sell\"\nkind = \"events\"\nn = 1\n"
+        path = _exp_config(
+            dir;
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        result = run_experiment(load_experiment_config(path); decide = _ -> nothing)
+        @test occursin("buy\\|sell", DendriteTrader.Experiments._summary_md(result))
+        @test haskey(result.metrics["outcomes"]["test"], "buy|sell")
+    end
+end
+
 @testset "unused data cannot fill a last-test order" begin
     mktempdir() do dir
         splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
@@ -1173,6 +1187,11 @@ end
         run1 = run_experiment(load_experiment_config(_exp_config(dir; policy = large1)))
         run2 = run_experiment(load_experiment_config(_exp_config(dir; policy = large2)))
         @test_throws ArgumentError compare_experiments([run1, run2])
+        external_config = load_experiment_config(
+            _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2"),
+        )
+        external = run_experiment(external_config; decide = _ -> nothing)
+        @test length(compare_experiments([run1, external])) == 2
         path = _exp_config(dir)
         digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
         write(path, replace(read(path, String), "[data]" => "[data]\nsha256 = \"$digest\""))
