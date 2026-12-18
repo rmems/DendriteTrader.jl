@@ -423,6 +423,12 @@ end
         # result object is not mutated by the write.
         @test written["hashes"]["trajectory_sha256"] ==
               bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl"))))
+        # Golden digests pin the canonical tiny fixture output, independent of the
+        # manifest's self-reported hashes and its timestamp/path-dependent files.
+        @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
+              "59149bd14121a1b6e520aed5a97659726f28637781963b4e2c53559c18743ae6"
+        @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
+              "8df014b467c0bf55a8b64155d5aaf6a336d4a9ceee819470a62ab0aa250ece22"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -827,6 +833,8 @@ end
         @test length(table) == 2
         @test table[1]["forecast_evaluation"]["count"] > 0
         @test table[2]["forecast_evaluation"]["count"] > 0
+        @test table[1]["diagnostics"] == baseline.metrics["diagnostics"]
+        @test haskey(table[1]["diagnostics"], "diagnostic_zero_cost")
         @test [entry["model"] for entry in table] == ["imbalance", "stationary"]
         path = _exp_config(dir)
         digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
@@ -892,6 +900,7 @@ end
                     "max_adverse_excursion_subunits" => nothing,
                     "max_favorable_excursion_subunits" => nothing,
                     "end_reason" => reason,
+                    "end_step" => 3,
                     "market_covered" => true,
                 ),
             ),
@@ -904,6 +913,9 @@ end
     @test aggregate["count"] == 1
     @test aggregate["mean_window_pnl_subunits"] == 10
     @test aggregate["session_end_fallbacks"] == 1
+    @test isempty(
+        DendriteTrader.Experiments._outcome_aggregates([row("horizon_reached", 10)], [spec], [2]),
+    )
     only_fallback =
         DendriteTrader.Experiments._outcome_aggregates([row("session_end_fallback", -100)], [spec])["events"]
     @test only_fallback["mean_window_pnl_subunits"] === nothing

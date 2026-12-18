@@ -184,14 +184,19 @@ function _zero_cost(fees::FeeSchedule, fill_model::L2QueueApproximation)
            fill_model.taker_slippage_ticks == 0
 end
 
-function _outcome_aggregates(trajectories, horizons)
+function _outcome_aggregates(
+    trajectories,
+    horizons,
+    phase_ends = fill(typemax(Int), length(trajectories)),
+)
     aggregates = Dict{String, Any}()
     for spec in horizons
         outcomes = [
             row["outcome"]["horizons"][spec.name] for
-            row in trajectories if row["decision"]["evaluated"] &&
+            (row, phase_end) in zip(trajectories, phase_ends) if row["decision"]["evaluated"] &&
                 row["phase"] in ("validation", "test") &&
                 haskey(row["outcome"]["horizons"], spec.name) &&
+                row["outcome"]["horizons"][spec.name]["end_step"] <= phase_end &&
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
         isempty(outcomes) && continue
@@ -596,7 +601,15 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     # payload, trailing newline included) so the manifest verifies the file.
     trajectory_sha = bytes2hex(sha256(_jsonl(trajectories)))
 
-    metrics = _experiment_metrics(config, result, calls, trajectories, phase, run_id)
+    metrics = _experiment_metrics(
+        config,
+        result,
+        calls,
+        trajectories,
+        phase,
+        run_id,
+        [segment_ends[c.info_sequence] for c in calls],
+    )
     metrics["forecast_evaluation"] = _forecast_metrics(config, snapshots, phase, calls)
     manifest = _experiment_manifest(
         config,
@@ -680,6 +693,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "model" => r.config.model === nothing ? nothing : String(r.config.model),
             "signal_sources" => r.manifest["policy"]["signal_sources"],
             "simulation" => deepcopy(r.metrics["simulation"]),
+            "diagnostics" => deepcopy(r.metrics["diagnostics"]),
             "forecast_evaluation" =>
                 r.metrics["forecast_evaluation"] === nothing ? nothing :
                 deepcopy(r.metrics["forecast_evaluation"]["test"]),
@@ -750,7 +764,7 @@ function _forecast_metrics(config, snapshots, phase, calls)
     return results
 end
 
-function _experiment_metrics(config, result, calls, trajectories, phase, run_id)
+function _experiment_metrics(config, result, calls, trajectories, phase, run_id, phase_ends)
     statuses = _count_symbols(Symbol(row["outcome"]["status"]) for row in trajectories)
     diagnostics = Dict{String, Any}(
         "diagnostic_zero_latency" => is_zero_latency_diagnostic(result),
@@ -768,7 +782,7 @@ function _experiment_metrics(config, result, calls, trajectories, phase, run_id)
         "evaluated_calls" => count(row -> row["decision"]["evaluated"], trajectories),
         "decision_statuses" => statuses,
         "simulation" => Simulation._metrics_dict(result.metrics),
-        "outcomes" => _outcome_aggregates(trajectories, config.horizons),
+        "outcomes" => _outcome_aggregates(trajectories, config.horizons, phase_ends),
         "reconciliation_errors" => reconciliation_errors(result),
         "diagnostics" => diagnostics,
     )
