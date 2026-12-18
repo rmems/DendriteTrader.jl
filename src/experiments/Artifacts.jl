@@ -76,7 +76,7 @@ function _summary_md(result::ExperimentResult)
         "- Run: `$(result.run_id)`",
         "- Core hash: `$(result.core_hash)`",
         "- Dataset: `$(config.session_path)` (sha256 `$(result.dataset_sha256)`)",
-        "- Events: $(length(result.session)); decisions: $(length(result.calls))",
+        "- Events: $(result.metrics["events"]); decisions: $(result.metrics["decision_calls"])",
         "- Split: train $(first(result.split.train)):$(last(result.split.train)), " * "validation $(first(result.split.validation)):$(last(result.split.validation)), " * "test $(first(result.split.test)):$(last(result.split.test)) " * "(event positions, embargo $(result.split.embargo)); evaluate_on `$(config.evaluate_on)`",
     ]
     if result.manifest["model"] !== nothing

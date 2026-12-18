@@ -827,6 +827,22 @@ end
     end
 end
 
+@testset "summary uses recorded counts" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        events = result.metrics["events"]
+        decisions = result.metrics["decision_calls"]
+        empty!(result.calls)
+        empty!(result.session.events)
+        outdir = joinpath(dir, "summary-out")
+        write_artifacts(result, outdir)
+        @test occursin(
+            "- Events: $events; decisions: $decisions",
+            read(joinpath(outdir, "summary.md"), String),
+        )
+    end
+end
+
 @testset "unused data cannot fill a last-test order" begin
     mktempdir() do dir
         splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
