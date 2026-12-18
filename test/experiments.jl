@@ -1635,6 +1635,16 @@ end
     end
 end
 
+@testset "comparison rejects modified manifest assumptions and normalization" begin
+    mktempdir() do dir
+        for key in ("assumptions", "normalization")
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            result.manifest[key]["changed"] = true
+            @test_throws ArgumentError compare_experiments([result])
+        end
+    end
+end
+
 @testset "comparison verifies execution environment" begin
     mktempdir() do dir
         result = run_experiment(load_experiment_config(_exp_config(dir)))

@@ -949,6 +949,12 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         bytes2hex(sha256(_canon(result.simulation.assumptions))) ==
         result.manifest["hashes"]["assumptions_sha256"] ||
             throw(ArgumentError("experiment assumptions changed since the run"))
+        bytes2hex(sha256(_canon(result.manifest["assumptions"]))) ==
+        result.manifest["hashes"]["assumptions_sha256"] ||
+            throw(ArgumentError("manifest assumptions changed since the run"))
+        bytes2hex(sha256(_canon(result.manifest["normalization"]))) ==
+        result.manifest["hashes"]["normalization_sha256"] ||
+            throw(ArgumentError("experiment normalization changed since the run"))
         bytes2hex(sha256(_canon(result.manifest["effective_outcome_horizons"]))) ==
         result.manifest["hashes"]["horizons_sha256"] ||
             throw(ArgumentError("experiment horizons changed since the run"))
