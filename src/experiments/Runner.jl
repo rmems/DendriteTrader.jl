@@ -289,6 +289,18 @@ function _code_provenance()
     dirty = matching_root ? _git("status", "--porcelain") : nothing
     version = Base.pkgversion(parentmodule(@__MODULE__))
     deps, manifest_sha = _dependency_provenance()
+    loaded_modules = lock(Base.require_lock) do
+        collect(Base.loaded_modules)
+    end
+    active_extensions =
+        deps === nothing ? String[] :
+        sort([
+            string(id.uuid) * ":" * id.name for
+            (id, mod) in loaded_modules if !haskey(deps, id.name) &&
+                !Base.is_stdlib(id) &&
+                pathof(mod) !== nothing &&
+                _verified_extension(id, mod, loaded_modules, deps)
+        ])
     return Dict{String, Any}(
         "julia_version" => string(VERSION),
         "package" => "DendriteTrader",
@@ -307,6 +319,7 @@ function _code_provenance()
         "arch" => String(Sys.ARCH),
         "julia_threads" => Threads.nthreads(),
         "julia_interactive_threads" => Threads.nthreads(:interactive),
+        "active_extensions" => active_extensions,
     )
 end
 
@@ -975,6 +988,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "julia_threads" => manifest["code"]["julia_threads"],
                     "julia_interactive_threads" =>
                         manifest["code"]["julia_interactive_threads"],
+                    "active_extensions" => manifest["code"]["active_extensions"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
                     "blas_backend" => manifest["code"]["blas_backend"],
@@ -1083,6 +1097,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "julia_version" => result.manifest["code"]["julia_version"],
             "julia_threads" => result.manifest["code"]["julia_threads"],
             "julia_interactive_threads" => result.manifest["code"]["julia_interactive_threads"],
+            "active_extensions" => result.manifest["code"]["active_extensions"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
             "blas_backend" => result.manifest["code"]["blas_backend"],
