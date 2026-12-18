@@ -474,13 +474,34 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         fit!(normalizer, FeatureFrame(train_rows))
     end
 
-    blas_backend = [
+    blas_config = BLAS.get_config()
+    blas_libraries = [
         Dict(
             "name" => basename(lib.libname),
             "interface" => String(lib.interface),
             "sha256" => bytes2hex(open(sha256, lib.libname)),
-        ) for lib in BLAS.get_config().loaded_libs
+            "active_forwards" => bytes2hex(lib.active_forwards),
+        ) for lib in blas_config.loaded_libs
     ]
+    default_forward = BLAS.lbt_get_default_func()
+    attributed = all((:ilp64, :lp64)) do interface
+        all(enumerate(blas_config.exported_symbols)) do (index, symbol)
+            tracked = any(blas_config.loaded_libs) do lib
+                lib.interface == interface &&
+                    (
+                        lib.active_forwards[div(index - 1, 8) + 1] &
+                        (UInt8(1) << mod(index - 1, 8))
+                    ) != 0
+            end
+            target = BLAS.lbt_get_forward(symbol, interface)
+            tracked || target == C_NULL || target == default_forward
+        end
+    end
+    blas_backend = Dict(
+        "threads" => BLAS.get_num_threads(),
+        "libraries" => blas_libraries,
+        "all_forwards_attributed" => attributed,
+    )
     model = _build_model(config)
     if model !== nothing
         isempty(train_rows) && throw(
@@ -984,6 +1005,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         )
         environment["loaded_dependencies_match"] ||
             throw(ArgumentError("loaded dependencies differ from active manifest"))
+        environment["blas_backend"]["all_forwards_attributed"] ||
+            throw(ArgumentError("BLAS contains unattributed routine targets"))
         environment["loaded_project"] == environment["active_project"] &&
         environment["loaded_manifest_sha256"] == environment["manifest_toml_sha256"] ||
             throw(ArgumentError("loaded dependency environment differs from active project"))

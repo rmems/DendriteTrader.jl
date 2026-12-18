@@ -2,6 +2,7 @@
 
 using Test
 using JSON
+using LinearAlgebra
 using SHA
 using TOML
 using DendriteTrader
@@ -1735,6 +1736,22 @@ end
     end
 end
 
+@testset "comparison rejects different BLAS thread counts" begin
+    original = BLAS.get_num_threads()
+    try
+        mktempdir() do dir
+            config = load_experiment_config(_exp_config(dir))
+            BLAS.set_num_threads(1)
+            first_run = run_experiment(config)
+            BLAS.set_num_threads(2)
+            second_run = run_experiment(config)
+            @test_throws ArgumentError compare_experiments([first_run, second_run])
+        end
+    finally
+        BLAS.set_num_threads(original)
+    end
+end
+
 @testset "comparison ignores equivalent checkout paths" begin
     mktempdir() do dir
         first_run = run_experiment(load_experiment_config(_exp_config(dir)))
@@ -1788,7 +1805,7 @@ end
         @test length(compare_experiments([first_run, second_run])) == 2
         for key in ("os", "arch", "blas_backend")
             original = code[key]
-            code[key] = "different"
+            code[key] = key == "blas_backend" ? merge(original, Dict("threads" => -1)) : "different"
             second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
                 sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
             )
