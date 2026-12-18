@@ -703,15 +703,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 call_phase,
                 records,
                 view,
-                config.horizons,
+                evaluated ? config.horizons : OutcomeHorizonSpec[],
                 step,
                 placeholder_run_id,
                 evaluated,
             ),
         )
-        if !evaluated
-            trajectories[end]["outcome"]["horizons"] = Dict{String, Any}()
-        end
         push!(predictions, _prediction_row(call, call_phase, records, placeholder_run_id))
         push!(
             snn,
