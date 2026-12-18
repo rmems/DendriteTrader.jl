@@ -734,6 +734,18 @@ end
     @test prefix_result["paper_pnl_subunits"] == 0
     @test prefix_result["max_drawdown_subunits"] == 2
     @test prefix_result["max_adverse_excursion_subunits"] == -2
+    flat_ledger = [prefix_ledger[1], prefix_ledger[2], lp(3, 0; equity = 200, mark = 100)]
+    vf = ex._outcome_view(
+        flat_ledger,
+        prefix_fills[1:2],
+        PaperOrder[],
+        Dict{String, Int64}(),
+        Dict("prefix-1" => Int64(1), "prefix-2" => Int64(0)),
+        prefix_audit,
+    )
+    flat_result = ex._horizon_outcome(vf, close_spec, 1, Int64(99))
+    @test flat_result["max_drawdown_subunits"] == 2
+    @test flat_result["max_adverse_excursion_subunits"] == -2
     reverse_fill =
         Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
     vreversed = ex._outcome_view(

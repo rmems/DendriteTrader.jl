@@ -576,9 +576,11 @@ function _horizon_outcome(
         ),
         "decision net lots",
     )
+    use_fill_prefix =
+        closing_index !== nothing && haskey(view.fill_prefix_windows, Int64(end_index))
     min_equity, max_equity, max_dd, equity_count =
-        _window_extremes(view, decision_step, partial_step ? end_index - 1 : end_index)
-    if partial_step
+        _window_extremes(view, decision_step, use_fill_prefix ? end_index - 1 : end_index)
+    if use_fill_prefix
         min_equity, max_equity, max_dd, equity_count = _combine_windows(
             (min_equity, max_equity, max_dd, equity_count),
             view.fill_prefix_windows[Int64(end_index)][closing_index],
