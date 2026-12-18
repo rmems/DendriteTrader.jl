@@ -6,9 +6,9 @@ const EXPERIMENT_CONFIG_SCHEMA = "dendritetrader.experiment.v1"
     OutcomeHorizonSpec(name, kind; n, ns)
 
 One outcome evaluation horizon for the trajectory export. `kind` is `:events`
-(evaluate `n` venue events after the decision), `:wall_ns` (first ledger step at or
-after `decision_ts + ns`), `:close` (first later step where inventory returns to
-flat), or `:session_end` (final step). `n`/`ns` apply to `:events`/`:wall_ns` only.
+(evaluate `n` venue events after the decision), `:wall_ns` (last ledger step at or
+before `decision_ts + ns`), `:close` (first later step where inventory becomes
+flat or reverses sign), or `:session_end` (final step). `n`/`ns` apply to `:events`/`:wall_ns` only.
 """
 struct OutcomeHorizonSpec
     name::String

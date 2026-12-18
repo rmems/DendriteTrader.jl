@@ -2107,6 +2107,9 @@ end
     missing = deepcopy(deps)
     delete!(missing, "JSON")
     @test !ex._loaded_dependencies_match(missing)
+    missing_transitive = deepcopy(deps)
+    delete!(missing_transitive, "Parsers")
+    @test !ex._loaded_dependencies_match(missing_transitive)
     path_dep = deepcopy(deps)
     path_dep["JSON"][1]["path"] = "../JSON"
     @test !ex._loaded_dependencies_match(path_dep)

@@ -19,6 +19,8 @@ function _write_atomic(path::AbstractString, contents::AbstractString)
     mktemp(dirname(abspath(path))) do temporary, io
         write(io, contents) == ncodeunits(contents) || error("short artifact write")
         close(io)
+        bytes2hex(open(sha256, temporary)) == bytes2hex(sha256(contents)) ||
+            throw(ArgumentError("artifact contents changed while publishing"))
         # Linking publishes atomically and fails if any destination already exists,
         # including if the output path was redirected after preflight.
         Base.Filesystem.hardlink(temporary, path)
@@ -28,17 +30,14 @@ end
 
 function _write_jsonl_atomic(path, rows, expected)
     mktemp(dirname(abspath(path))) do temporary, io
-        digest = SHA.SHA2_256_CTX()
         for row in rows
             bytes = codeunits(_canon(row))
             write(io, bytes) == length(bytes) || error("short artifact write")
             write(io, UInt8(0x0a))
-            SHA.update!(digest, bytes)
-            SHA.update!(digest, UInt8[0x0a])
         end
-        bytes2hex(SHA.digest!(digest)) == expected ||
-            throw(ArgumentError("JSONL changed while publishing"))
         close(io)
+        bytes2hex(open(sha256, temporary)) == expected ||
+            throw(ArgumentError("JSONL changed while publishing"))
         Base.Filesystem.hardlink(temporary, path)
     end
     return nothing

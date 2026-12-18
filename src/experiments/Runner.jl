@@ -230,7 +230,11 @@ function _loaded_dependencies_match(deps)
     end
     for (id, mod) in loaded_modules
         entries = get(deps, id.name, nothing)
-        entries === nothing && continue
+        if entries === nothing
+            (id.name == "DendriteTrader" || Base.is_stdlib(id) || pathof(mod) === nothing) &&
+                continue
+            return false
+        end
         matching = filter(entry -> entry["uuid"] == string(id.uuid), entries)
         isempty(matching) && return false
         loaded_path = pathof(mod)
