@@ -1375,3 +1375,14 @@ end
         @test isempty(readdir(out))
     end
 end
+
+@testset "publication and comparison reject mutated metrics" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.metrics["simulation"]["fills"] = -1
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+        @test_throws ArgumentError compare_experiments([result])
+    end
+end

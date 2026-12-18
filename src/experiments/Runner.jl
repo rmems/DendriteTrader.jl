@@ -716,6 +716,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         calls,
     )
     manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
+    manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))
+    manifest["hashes"]["metrics_sha256"] = bytes2hex(sha256(_canon(metrics) * "\n"))
     return ExperimentResult(
         config,
         session,
@@ -757,6 +759,9 @@ scores are represented by `nothing`.
 function compare_experiments(results::AbstractVector{ExperimentResult})
     isempty(results) && throw(ArgumentError("at least one experiment is required"))
     function comparison_contract(result)
+        bytes2hex(sha256(_canon(result.metrics) * "\n")) ==
+        result.manifest["hashes"]["metrics_sha256"] ||
+            throw(ArgumentError("experiment metrics changed since the run"))
         config = result.config
         return _canon(
             Dict(

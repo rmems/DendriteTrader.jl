@@ -205,6 +205,11 @@ function _publish_artifacts(result, output)
     actual_trajectory_sha = bytes2hex(sha256(payloads["trajectory.jsonl"]))
     actual_trajectory_sha == result.manifest["hashes"]["trajectory_sha256"] ||
         throw(ArgumentError("trajectory changed since the run; refusing to publish"))
+    for (file, key) in
+        (("metrics.json", "metrics_sha256"), ("predictions.jsonl", "predictions_sha256"))
+        bytes2hex(sha256(payloads[file])) == result.manifest["hashes"][key] ||
+            throw(ArgumentError("$file changed since the run; refusing to publish"))
+    end
     actual_snn_sha = bytes2hex(sha256(payloads["snn_trajectory.jsonl"]))
     actual_snn_sha == result.manifest["hashes"]["snn_trajectory_sha256"] ||
         throw(ArgumentError("compact trajectory changed since the run; refusing to publish"))
