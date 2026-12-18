@@ -4,6 +4,7 @@ using Test
 using JSON
 using LinearAlgebra
 using SHA
+using Serialization
 using TOML
 using DendriteTrader
 
@@ -2101,6 +2102,15 @@ end
     ex = DendriteTrader.Experiments
     deps, _ = ex._dependency_provenance()
     @test ex._loaded_dependencies_match(deps)
+    extension = Base.get_extension(JSON, :JSONSerializationExt)
+    if extension !== nothing
+        @test ex._verified_extension(
+            Base.PkgId(extension),
+            extension,
+            collect(Base.loaded_modules),
+            deps,
+        )
+    end
     altered = deepcopy(deps)
     altered["JSON"][1]["version"] = "0.0.0"
     @test !ex._loaded_dependencies_match(altered)

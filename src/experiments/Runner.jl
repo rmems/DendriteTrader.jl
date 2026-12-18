@@ -213,6 +213,27 @@ function _source_fingerprint()
     return bytes2hex(sha256(_canon(entries)))
 end
 
+function _verified_extension(id, mod, loaded_modules, deps)
+    extension_path = pathof(mod)
+    extension_path === nothing && return false
+    for (parent_id, parent) in loaded_modules
+        parent_path = pathof(parent)
+        parent_path === nothing && continue
+        (haskey(deps, parent_id.name) || Base.is_stdlib(parent_id)) || continue
+        Base.get_extension(parent, Symbol(id.name)) === mod || continue
+        root = dirname(dirname(parent_path))
+        project_path = joinpath(root, "Project.toml")
+        isfile(project_path) || continue
+        project = TOML.parsefile(project_path)
+        haskey(get(project, "extensions", Dict()), id.name) || continue
+        relative = relpath(realpath(extension_path), realpath(root))
+        (relative == ".." || startswith(relative, ".." * string(Base.Filesystem.path_separator))) &&
+            continue
+        return true
+    end
+    return false
+end
+
 function _loaded_dependencies_match(deps)
     deps === nothing && return false
     project = TOML.parsefile(joinpath(dirname(dirname(@__DIR__)), "Project.toml"))
@@ -231,8 +252,12 @@ function _loaded_dependencies_match(deps)
     for (id, mod) in loaded_modules
         entries = get(deps, id.name, nothing)
         if entries === nothing
-            (id.name == "DendriteTrader" || Base.is_stdlib(id) || pathof(mod) === nothing) &&
-                continue
+            (
+                id.name == "DendriteTrader" ||
+                Base.is_stdlib(id) ||
+                pathof(mod) === nothing ||
+                _verified_extension(id, mod, loaded_modules, deps)
+            ) && continue
             return false
         end
         matching = filter(entry -> entry["uuid"] == string(id.uuid), entries)
