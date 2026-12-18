@@ -256,6 +256,38 @@ function _random_queue_case(seed::Integer; steps::Integer = 24, stale_feed::Bool
 end
 
 @testset "Paper simulation (RM-1864)" begin
+    @testset "late cancel remains in simulator decisions" begin
+        events = vcat(
+            _base_events(),
+            MarketEvent[_bd(3, 120, Bid, 90, 1), _bd(4, 140, Bid, 90, 1), _bd(5, 200, Bid, 90, 1)],
+        )
+        config = SimulationConfig(; latency = FixedLatency(5; cancel_ns = 50))
+        decide =
+            ctx ->
+                ctx.info_sequence == 3 ? OrderIntent(Buy, 1, 99) :
+                ctx.info_sequence == 4 ? CancelIntent(1) : nothing
+        hold = ctx -> ctx.info_sequence == 3 ? OrderIntent(Buy, 1, 99) : nothing
+        result = simulate!(
+            _portfolio(),
+            _session(events),
+            decide;
+            config,
+            action_deadline = ctx -> ctx.decision_ts_ns + 30,
+        )
+        baseline = simulate!(
+            _portfolio(),
+            _session(events),
+            hold;
+            config,
+            action_deadline = ctx -> ctx.decision_ts_ns + 30,
+        )
+        record = only(filter(record -> record.action == :cancel, result.decisions))
+        @test !record.accepted
+        @test record.reason == "phase_deadline"
+        @test record.effective_ts_ns === nothing
+        @test only(result.orders).terminal_reason != "user_cancel"
+        @test result.result_hash != baseline.result_hash
+    end
     @testset "Incremental queues survive partial fills, middle/head cancels and rejoin" begin
         events = vcat(
             _base_events(),

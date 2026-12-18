@@ -886,11 +886,14 @@ function _request_cancel!(
     ctx::DecisionContext,
     decision_id::Int64,
     intent::CancelIntent,
+    deadline = nothing,
 )
     decision_ts = ctx.decision_ts_ns
     valid = 1 <= intent.order_id <= length(state.orders) && _is_live(state.orders[intent.order_id])
-    effective = valid ? cancel_effective_time(state.config.latency, decision_ts) : nothing
-    valid && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
+    late = deadline !== nothing && Int128(decision_ts) + state.config.latency.cancel_ns >= deadline
+    accepted = valid && !late
+    effective = accepted ? cancel_effective_time(state.config.latency, decision_ts) : nothing
+    accepted && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
     if !valid
         record_non_fill!(
             state.portfolio,
@@ -916,8 +919,8 @@ function _request_cancel!(
             nothing,
             false,
             "",
-            valid,
-            valid ? nothing : "cancel_unknown_or_terminal",
+            accepted,
+            !valid ? "cancel_unknown_or_terminal" : late ? "phase_deadline" : nothing,
             effective,
             ctx.reported_inventory_lots,
         ),
@@ -999,9 +1002,7 @@ function _observe!(
         if intent isa OrderIntent
             _submit!(state, ctx, decision_id, intent, deadline)
         else
-            if deadline === nothing || Int128(ts) + state.config.latency.cancel_ns < deadline
-                _request_cancel!(state, ctx, decision_id, intent)
-            end
+            _request_cancel!(state, ctx, decision_id, intent, deadline)
         end
     end
     return nothing
