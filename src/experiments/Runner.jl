@@ -309,6 +309,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     phase = _phase_tags(split, n)
     phase_by_sequence = Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:n)
     eval_set = _eval_sequences(events, split, config.evaluate_on)
+    phase_deadlines = Dict{Int64, Int128}()
+    deadline = Int128(typemax(Int64)) + 1
+    for i in last(split.test):-1:1
+        if i < last(split.test) && phase[i] != phase[i + 1]
+            deadline = Int128(events[i + 1].exchange_ts_ns)
+        end
+        phase_deadlines[events[i].sequence] = deadline
+    end
 
     execution_session =
         last(split.test) == n ? session :
@@ -444,7 +452,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             nothing
         end
         intents =
-            ctx.info_sequence in eval_set ?
+            ctx.info_sequence in eval_set &&
+            ctx.decision_ts_ns < phase_deadlines[ctx.info_sequence] ?
             _normalize_intents(decide_fn(policy_context, forecast)) :
             Union{OrderIntent, CancelIntent}[]
         push!(
@@ -520,6 +529,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         call_phase = phase_by_sequence[call.info_sequence]
         evaluated =
             call.info_sequence in eval_set &&
+            call.decision_ts_ns < phase_deadlines[call.info_sequence] &&
             config.policy != :none &&
             (config.policy != :forecast || call.signal !== nothing)
         push!(
@@ -825,7 +835,7 @@ function _experiment_manifest(
         "generated_utc" =>
             Dates.format(Dates.now(Dates.UTC), Dates.dateformat"yyyy-mm-ddTHH:MM:SSZ"),
         "code" => _code_provenance(),
-        "config" => config.source,
+        "config" => deepcopy(config.source),
         "config_path" => config.source_path,
         "initial_cash_subunits" => result.initial_cash_subunits,
         "dataset" => Dict{String, Any}(

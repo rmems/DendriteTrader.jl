@@ -961,6 +961,9 @@ end
         result = run_experiment(load_experiment_config(_exp_config(dir)))
         original = deepcopy(result.manifest["normalization"])
         result.normalizer.fitted = false
+        original_threshold = result.manifest["config"]["policy"]["threshold"]
+        result.config.source["policy"]["threshold"] = 0.99
+        @test result.manifest["config"]["policy"]["threshold"] == original_threshold
         out = joinpath(dir, "out")
         write_artifacts(result, out)
         doc = JSON.parsefile(joinpath(out, "normalization.json"))
@@ -980,5 +983,32 @@ end
         @test_throws ArgumentError write_artifacts(result, out)
         @test read(payload, String) == "original"
         @test sort(readdir(out)) == ["manifest.json", "metrics.json"]
+    end
+end
+
+@testset "late validation observations cannot place orders" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        write(
+            path,
+            replace(
+                read(path, String),
+                "[fees]" => "[feed]\nmodel = \"fixed_exchange_delay\"\ndelay_ns = 140\n[fees]",
+            ),
+        )
+        called = Int[]
+        decide =
+            ctx -> begin
+                push!(called, ctx.info_sequence)
+                ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
+                nothing
+            end
+        result = run_experiment(load_experiment_config(path); decide)
+        @test !(16 in called)
+        @test isempty(result.simulation.orders)
+        row = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
+        @test row["decision"]["evaluated"] == false
     end
 end
