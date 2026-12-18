@@ -783,6 +783,12 @@ end
     earlier_result = ex._horizon_outcome(ve, close_spec, 1, Int64(99))
     @test earlier_result["max_drawdown_subunits"] == 2
     @test earlier_result["max_adverse_excursion_subunits"] == -2
+    event_result =
+        ex._horizon_outcome(ve, OutcomeHorizonSpec("three", :events; n = 3), 1, Int64(99))
+    @test event_result["end_step"] == earlier_result["end_step"]
+    @test event_result["max_drawdown_subunits"] == earlier_result["max_drawdown_subunits"]
+    @test event_result["max_adverse_excursion_subunits"] ==
+          earlier_result["max_adverse_excursion_subunits"]
     reverse_fill =
         Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
     vreversed = ex._outcome_view(
@@ -1743,6 +1749,27 @@ end
         result = run_experiment(load_experiment_config(path))
         @test "recorded_feed_delay_ns" in result.metrics["diagnostics"]["zero_latency_components"]
         @test result.manifest["diagnostics"]["diagnostic_zero_latency"] === true
+    end
+end
+
+@testset "instantaneous validation forecasts are diagnostic" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        lines = [
+            13 <= i <= 16 ?
+            replace(
+                _exp_event_json(e),
+                "\"receive_ts_ns\":$(e.receive_ts_ns)" => "\"receive_ts_ns\":$(e.exchange_ts_ns)",
+            ) : _exp_event_json(e) for (i, e) in enumerate(_exp_events())
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        result = run_experiment(load_experiment_config(path))
+        @test result.metrics["forecast_evaluation"]["validation"]["count"] > 0
+        @test "validation_recorded_feed_delay_ns" in
+              result.metrics["diagnostics"]["zero_latency_components"]
+        @test !(
+            "recorded_feed_delay_ns" in result.metrics["diagnostics"]["zero_latency_components"]
+        )
     end
 end
 

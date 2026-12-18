@@ -909,6 +909,15 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             diagnostic["diagnostic_zero_latency"] = true
         end
     end
+    if config.feed isa ReceiveTimestampFeed &&
+       config.policy == :forecast &&
+       metrics["forecast_evaluation"]["validation"]["count"] > 0 &&
+       any(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, split.validation)
+        for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
+            push!(diagnostic["zero_latency_components"], "validation_recorded_feed_delay_ns")
+            diagnostic["diagnostic_zero_latency"] = true
+        end
+    end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
     manifest["hashes"]["environment_sha256"] = bytes2hex(
         sha256(
