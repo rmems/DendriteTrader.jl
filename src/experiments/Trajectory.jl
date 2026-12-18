@@ -584,7 +584,7 @@ function _horizon_outcome(
                 "fee_subunits" => f.fee_subunits,
             ) for f in window_fills
         ],
-        "max_drawdown_subunits" => max_dd,
+        "max_drawdown_subunits" => equity_count == 0 ? nothing : max_dd,
         "max_adverse_excursion_subunits" => mae,
         "max_favorable_excursion_subunits" => mfe,
     )

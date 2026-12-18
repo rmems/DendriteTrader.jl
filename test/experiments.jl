@@ -1471,6 +1471,8 @@ end
         @test audit["outcome"]["horizons"]["one"]["paper_pnl_subunits"] === nothing
         @test !haskey(compact["outcome"], "one")
         @test !haskey(compact["outcome_end_ts_ns"], "one")
+        hold = only(filter(row -> row["info_sequence"] == 20, result.trajectories))
+        @test hold["outcome"]["horizons"]["one"]["max_drawdown_subunits"] === nothing
     end
 end
 
