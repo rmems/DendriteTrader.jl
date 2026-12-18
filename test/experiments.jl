@@ -441,9 +441,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "07691427ae4052c62e7ae309e4a837bc78e94521be8399e3f6137248124ee31d"
+              "b5aa35dab85fb0d2b454390edbaee5108ad7d9f077650c12c16b0db58f642697"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "8f89edbb030c222a96690b3c08731b4bfc33ac153bfdf3ea097adac4778189c1"
+              "938d68f6058d72abc94e1c10ffd504a1c740ba35aff62899476a5ec3dba94d83"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")

@@ -773,6 +773,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
                     "signals" => [call.signal for call in calls],
+                    "trajectory_unstamped" => trajectories,
+                    "compact_unstamped" => snn,
+                    "predictions_unstamped" => predictions,
                     "phase_blocked" => [
                         Dict(
                             "decision_id" => call.decision_id,
@@ -1259,7 +1262,7 @@ function _experiment_manifest(
                 config.policy == :external ?
                 "Use run_experiment with the original decide and optional signal callbacks." :
                 nothing,
-            "determinism" => "core_hash covers the config document, dataset hash, effective outcome horizons, recorded signals, phase-blocked requests and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
+            "determinism" => "core_hash covers the config document, dataset hash, effective outcome horizons, recorded signals, phase-blocked requests, unstamped exports and simulation result hash; trajectory_sha256 covers the stamped rows, and generated_utc is outside both",
         ),
         "disclaimer" => "Experimental research output on replayed data. Fills are L2 approximations. Not a production HFT runtime, profit claim or financial advice.",
     )
