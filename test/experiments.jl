@@ -1372,6 +1372,14 @@ end
         @test doc["fitted"] === true
         @test doc["parameters"]["means"] == original["means"]
         @test occursin("RollingZScore fitted on train", read(joinpath(out, "summary.md"), String))
+        snapshot = DendriteTrader.Experiments._snapshot_manifest(result)
+        result.manifest["normalization"]["means"][1] += 1
+        snapshot_out = joinpath(dir, "snapshot")
+        write_artifacts(snapshot, snapshot_out)
+        published = JSON.parsefile(joinpath(snapshot_out, "manifest.json"))
+        normalization = JSON.parsefile(joinpath(snapshot_out, "normalization.json"))
+        @test published["normalization"]["means"] == original["means"]
+        @test normalization["parameters"]["means"] == published["normalization"]["means"]
     end
 end
 

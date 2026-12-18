@@ -211,7 +211,17 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     end
 end
 
+function _snapshot_manifest(result::ExperimentResult)
+    return ExperimentResult(
+        (
+            name == :manifest ? deepcopy(result.manifest) : getfield(result, name) for
+            name in fieldnames(ExperimentResult)
+        )...,
+    )
+end
+
 function _publish_artifacts(result, output)
+    result = _snapshot_manifest(result)
     bytes2hex(sha256(_canon(result.manifest["hashes"]))) == result.hashes_hash ||
         throw(ArgumentError("experiment checksums changed since the run; refusing to publish"))
     _metadata_hash(result.manifest) == result.metadata_hash ||
