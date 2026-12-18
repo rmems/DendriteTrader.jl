@@ -1900,6 +1900,7 @@ end
         for key in (
             "julia_version",
             "julia_threads",
+            "julia_interactive_threads",
             "os",
             "arch",
             "blas_backend",
@@ -1966,6 +1967,7 @@ end
         keys = (
             "julia_version",
             "julia_threads",
+            "julia_interactive_threads",
             "os",
             "arch",
             "blas_backend",
@@ -2008,11 +2010,11 @@ end
         first_run = reseal(first_run)
         second_run = reseal(second_run)
         @test length(compare_experiments([first_run, second_run])) == 2
-        for key in ("os", "arch", "julia_threads", "blas_backend")
+        for key in ("os", "arch", "julia_threads", "julia_interactive_threads", "blas_backend")
             original = code[key]
             code[key] =
                 key == "blas_backend" ? merge(original, Dict("threads" => -1)) :
-                key == "julia_threads" ? -1 : "different"
+                key in ("julia_threads", "julia_interactive_threads") ? -1 : "different"
             second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
                 sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
             )

@@ -240,6 +240,7 @@ function _publish_artifacts(result, output)
         key => result.manifest["code"][key] for key in (
             "julia_version",
             "julia_threads",
+            "julia_interactive_threads",
             "os",
             "arch",
             "blas_backend",

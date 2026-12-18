@@ -277,6 +277,7 @@ function _code_provenance()
         "os" => String(Sys.KERNEL),
         "arch" => String(Sys.ARCH),
         "julia_threads" => Threads.nthreads(),
+        "julia_interactive_threads" => Threads.nthreads(:interactive),
     )
 end
 
@@ -927,6 +928,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 Dict(
                     "julia_version" => manifest["code"]["julia_version"],
                     "julia_threads" => manifest["code"]["julia_threads"],
+                    "julia_interactive_threads" =>
+                        manifest["code"]["julia_interactive_threads"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
                     "blas_backend" => manifest["code"]["blas_backend"],
@@ -1034,6 +1037,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         environment = Dict(
             "julia_version" => result.manifest["code"]["julia_version"],
             "julia_threads" => result.manifest["code"]["julia_threads"],
+            "julia_interactive_threads" => result.manifest["code"]["julia_interactive_threads"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
             "blas_backend" => result.manifest["code"]["blas_backend"],
