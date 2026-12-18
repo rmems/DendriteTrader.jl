@@ -14,6 +14,7 @@ module Experiments
 using Dates
 using FileWatching.Pidfile: mkpidlock
 using JSON
+using LinearAlgebra
 using SHA
 using TOML
 using ..DendriteTrader: Buy, Sell, fit!, Simulation

@@ -240,6 +240,7 @@ function _publish_artifacts(result, output)
             "julia_version",
             "os",
             "arch",
+            "blas_backend",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",

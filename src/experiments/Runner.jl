@@ -474,6 +474,13 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         fit!(normalizer, FeatureFrame(train_rows))
     end
 
+    blas_backend = [
+        Dict(
+            "name" => basename(lib.libname),
+            "interface" => String(lib.interface),
+            "sha256" => bytes2hex(open(sha256, lib.libname)),
+        ) for lib in BLAS.get_config().loaded_libs
+    ]
     model = _build_model(config)
     if model !== nothing
         isempty(train_rows) && throw(
@@ -826,6 +833,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
+    manifest["code"]["blas_backend"] = blas_backend
     if bytes2hex(sha256(_canon(_effective_horizons(config.horizons)))) !=
        config.source_horizons_hash
         manifest["reproduction"]["command"] = nothing
@@ -857,6 +865,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "julia_version" => manifest["code"]["julia_version"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
+                    "blas_backend" => manifest["code"]["blas_backend"],
                     "git_commit" => manifest["code"]["git_commit"],
                     "source_sha256" => manifest["code"]["source_sha256"],
                     "loaded_source_sha256" => manifest["code"]["loaded_source_sha256"],
@@ -962,6 +971,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "julia_version" => result.manifest["code"]["julia_version"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
+            "blas_backend" => result.manifest["code"]["blas_backend"],
             "git_commit" => result.manifest["code"]["git_commit"],
             "source_sha256" => result.manifest["code"]["source_sha256"],
             "loaded_source_sha256" => result.manifest["code"]["loaded_source_sha256"],

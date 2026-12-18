@@ -1678,6 +1678,7 @@ end
             "julia_version",
             "os",
             "arch",
+            "blas_backend",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
@@ -1719,6 +1720,7 @@ end
             "julia_version",
             "os",
             "arch",
+            "blas_backend",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
@@ -1758,7 +1760,7 @@ end
         first_run = reseal(first_run)
         second_run = reseal(second_run)
         @test length(compare_experiments([first_run, second_run])) == 2
-        for key in ("os", "arch")
+        for key in ("os", "arch", "blas_backend")
             original = code[key]
             code[key] = "different"
             second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
