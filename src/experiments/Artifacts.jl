@@ -205,6 +205,9 @@ function _publish_artifacts(result, output)
     bytes2hex(sha256(_canon(result.manifest["assumptions"]))) ==
     result.manifest["hashes"]["assumptions_sha256"] ||
         throw(ArgumentError("manifest assumptions changed since the run; refusing to publish"))
+    bytes2hex(sha256(_canon(result.manifest["effective_outcome_horizons"]))) ==
+    result.manifest["hashes"]["horizons_sha256"] ||
+        throw(ArgumentError("manifest horizons changed since the run; refusing to publish"))
     actual_trajectory_sha = bytes2hex(sha256(payloads["trajectory.jsonl"]))
     actual_trajectory_sha == result.manifest["hashes"]["trajectory_sha256"] ||
         throw(ArgumentError("trajectory changed since the run; refusing to publish"))

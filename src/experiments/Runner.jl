@@ -230,6 +230,12 @@ function _outcome_aggregates(
                 ) &&
                 row["phase"] in ("validation", "test") &&
                 haskey(row["outcome"]["horizons"], spec.name) &&
+                !(
+                    !isempty(get(row["decision"], "intents", [])) && all(
+                        intent -> get(intent, "action", "") == "cancel",
+                        row["decision"]["intents"],
+                    )
+                ) &&
                 (
                     !any(
                         intent -> get(intent, "action", "") == "submit",
@@ -730,6 +736,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         end
     end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
+    manifest["hashes"]["horizons_sha256"] =
+        bytes2hex(sha256(_canon(manifest["effective_outcome_horizons"])))
     manifest["hashes"]["assumptions_sha256"] = bytes2hex(sha256(_canon(result.assumptions)))
     manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
     manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))
@@ -781,6 +789,9 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         bytes2hex(sha256(_canon(result.simulation.assumptions))) ==
         result.manifest["hashes"]["assumptions_sha256"] ||
             throw(ArgumentError("experiment assumptions changed since the run"))
+        bytes2hex(sha256(_canon(result.manifest["effective_outcome_horizons"]))) ==
+        result.manifest["hashes"]["horizons_sha256"] ||
+            throw(ArgumentError("experiment horizons changed since the run"))
         config = result.config
         return _canon(
             Dict(

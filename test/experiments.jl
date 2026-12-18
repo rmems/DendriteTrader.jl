@@ -965,6 +965,11 @@ end
     validation["decision"]["intents"] = [Dict("action" => "submit")]
     @test DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"]["events"]["count"] ==
           1
+    validation["decision"]["intents"] = [Dict("action" => "cancel")]
+    @test isempty(
+        DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"],
+    )
+    validation["decision"]["intents"] = [Dict("action" => "submit")]
     validation["outcome"]["horizons"]["events"]["decision_fills"] = 0
     @test isempty(
         DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"],
@@ -1439,5 +1444,14 @@ end
         @test_throws ArgumentError write_artifacts(result, joinpath(dir, "out"))
         result.simulation.assumptions["fees"]["taker_fee_ppm"] = 123
         @test_throws ArgumentError compare_experiments([result])
+    end
+end
+
+@testset "comparison rejects modified horizon definitions" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["effective_outcome_horizons"][1]["n"] = 99
+        @test_throws ArgumentError compare_experiments([result])
+        @test_throws ArgumentError write_artifacts(result, joinpath(dir, "out"))
     end
 end
