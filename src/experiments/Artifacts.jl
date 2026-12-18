@@ -193,6 +193,8 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
 end
 
 function _publish_artifacts(result, output)
+    _metadata_hash(result.manifest) == result.metadata_hash ||
+        throw(ArgumentError("experiment metadata changed since the run; refusing to publish"))
     written = Dict{String, String}()
     payloads = Dict{String, String}(
         "metrics.json" => _canon(result.metrics) * "\n",

@@ -940,6 +940,9 @@ end
         push!(config.horizons, OutcomeHorizonSpec("later", :events; n = 4))
         second_run = run_experiment(config)
         @test first_run.run_id != second_run.run_id
+        @test first_run.manifest["reproduction"]["command"] !== nothing
+        @test second_run.manifest["reproduction"]["command"] === nothing
+        @test haskey(second_run.manifest["reproduction"], "horizon_override")
         @test !any(h -> h["name"] == "later", first_run.manifest["effective_outcome_horizons"])
         @test any(h -> h["name"] == "later", second_run.manifest["effective_outcome_horizons"])
         @test length(first_run.config.horizons) + 1 == length(second_run.config.horizons)
@@ -1251,6 +1254,12 @@ end
         decide = ctx -> ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 101) : nothing
         result = run_experiment(load_experiment_config(path); decide)
         @test any(fill -> fill.exchange_ts_ns == 1950, result.simulation.fills)
+        @test only(filter(row -> row["sequence_id"] == 17, result.snn))["prior_phase_exposure"] ===
+              true
+        @test only(filter(row -> row["info_sequence"] == 17, result.trajectories))["prior_phase_exposure"] ===
+              true
+        @test only(filter(row -> row["info_sequence"] == 11, result.trajectories))["prior_phase_exposure"] ===
+              false
         row = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
         @test only(row["paper_account"]["reported_open_orders"])["side"] == "buy"
         @test result.metrics["test_evaluation_exposure"] ==
@@ -1772,5 +1781,16 @@ end
         out = joinpath(dir, "out")
         @test_throws ArgumentError write_artifacts(result, out)
         @test isempty(readdir(out))
+    end
+end
+
+@testset "publication and comparison reject changed run metadata" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["dataset"]["sha256"] = "altered"
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+        @test_throws ArgumentError compare_experiments([result])
     end
 end

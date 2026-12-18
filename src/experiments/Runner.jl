@@ -87,6 +87,7 @@ struct ExperimentResult
     dataset_sha256::String
     dataset_resolved_path::String
     dataset_identity::Tuple{UInt64, UInt64}
+    metadata_hash::String
 end
 
 _canon(x) = Simulation.canonical_json(x)
@@ -214,7 +215,10 @@ function _loaded_dependencies_match(deps)
         name == "DendriteTrader" && continue
         any(entry -> get(entry, "path", nothing) !== nothing, entries) && return false
     end
-    for (id, mod) in Base.loaded_modules
+    loaded_modules = lock(Base.require_lock) do
+        collect(Base.loaded_modules)
+    end
+    for (id, mod) in loaded_modules
         entries = get(deps, id.name, nothing)
         entries === nothing && continue
         matching = filter(entry -> entry["uuid"] == string(id.uuid), entries)
@@ -733,12 +737,22 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         for row in snn
             row["prior_phase_exposure"] =
                 row["phase"] == "test" ||
-                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo"))
+                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo")) ||
+                (
+                    config.evaluate_on == :validation_test &&
+                    row["phase"] == "embargo" &&
+                    row["sequence_id"] > events[last(split.validation)].sequence
+                )
         end
         for row in trajectories
             row["prior_phase_exposure"] =
                 row["phase"] == "test" ||
-                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo"))
+                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo")) ||
+                (
+                    config.evaluate_on == :validation_test &&
+                    row["phase"] == "embargo" &&
+                    row["info_sequence"] > events[last(split.validation)].sequence
+                )
         end
     end
 
@@ -803,6 +817,11 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
+    if bytes2hex(sha256(_canon(_effective_horizons(config.horizons)))) !=
+       config.source_horizons_hash
+        manifest["reproduction"]["command"] = nothing
+        manifest["reproduction"]["horizon_override"] = "Load the original config and restore the recorded effective horizons before running."
+    end
     evaluated_ranges =
         config.evaluate_on == :test ? (split.test,) :
         config.evaluate_on == :validation_test ? (split.validation, split.test) :
@@ -871,8 +890,29 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         dataset_sha,
         dataset_resolved_path,
         dataset_identity,
+        _metadata_hash(manifest),
     )
 end
+
+_metadata_hash(manifest) = bytes2hex(
+    sha256(
+        _canon(
+            Dict(
+                key => manifest[key] for key in (
+                    "dataset",
+                    "policy",
+                    "splits",
+                    "config",
+                    "diagnostics",
+                    "reproduction",
+                    "model",
+                    "seeds",
+                    "initial_cash_subunits",
+                )
+            ),
+        ),
+    ),
+)
 
 _effective_horizons(horizons) = [
     Dict("name" => spec.name, "kind" => String(spec.kind), "n" => spec.n, "ns" => spec.ns) for
@@ -891,6 +931,8 @@ scores are represented by `nothing`.
 function compare_experiments(results::AbstractVector{ExperimentResult})
     isempty(results) && throw(ArgumentError("at least one experiment is required"))
     function comparison_contract(result)
+        _metadata_hash(result.manifest) == result.metadata_hash ||
+            throw(ArgumentError("experiment metadata changed since the run"))
         bytes2hex(sha256(_canon(result.metrics) * "\n")) ==
         result.manifest["hashes"]["metrics_sha256"] ||
             throw(ArgumentError("experiment metrics changed since the run"))
