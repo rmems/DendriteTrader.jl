@@ -924,12 +924,18 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         end
         all_records =
             vcat(records, blocked_records, get(blocked_cancels, call.decision_id, DecisionRecord[]))
+        requested_intents = vcat(call.intents, call.phase_blocked)
+        if !isempty(requested_intents)
+            actions =
+                unique(intent isa OrderIntent ? "submit" : "cancel" for intent in requested_intents)
+            trajectories[end]["decision"]["action"] = length(actions) == 1 ? only(actions) : "mixed"
+        end
         if isempty(call.intents) && !isempty(all_records)
             trajectories[end]["outcome"]["status"] =
                 any(record -> record.accepted, all_records) ? "no_fill" : "rejected"
-            trajectories[end]["decision"]["action"] =
-                length(unique(record.action for record in all_records)) == 1 ?
-                String(first(all_records).action) : "mixed"
+        elseif trajectories[end]["outcome"]["status"] == "rejected" &&
+               any(record -> record.action == :submit && record.accepted, all_records)
+            trajectories[end]["outcome"]["status"] = "no_fill"
         end
         if config.feed isa FixedFeedDelay
             trajectories[end]["market"]["recorded_receive_ts_ns"] =
@@ -947,9 +953,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         )
         predictions[end]["accepted"] = count(record -> record.accepted, all_records)
         predictions[end]["rejected"] = count(record -> !record.accepted, all_records)
-        if isempty(call.intents) && !isempty(all_records)
-            predictions[end]["action"] = trajectories[end]["decision"]["action"]
-        end
+        predictions[end]["action"] = trajectories[end]["decision"]["action"]
         push!(
             snn,
             _snn_row(

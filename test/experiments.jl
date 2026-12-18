@@ -1629,6 +1629,35 @@ end
         @test blocked["cancellation_reason"] == "cancel_unknown_or_terminal"
         @test only(filter(record -> record.action == :cancel, result.simulation.decisions)).reason ==
               blocked["cancellation_reason"]
+        mixed = run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 16 ? [OrderIntent(Buy, 1, 102), CancelIntent(999)] : nothing,
+        )
+        mixed_row = only(filter(row -> row["info_sequence"] == 16, mixed.trajectories))
+        prediction = only(filter(row -> row["sequence"] == 16, mixed.predictions))
+        @test mixed_row["decision"]["action"] == "mixed"
+        @test prediction["action"] == "mixed"
+        @test prediction["accepted"] == 1
+        @test prediction["rejected"] == 1
+        write(
+            path,
+            replace(
+                replace(read(path, String), "order_entry_ns = 5" => "order_entry_ns = 120"),
+                "cancel_ns = 120" => "cancel_ns = 5",
+            ),
+        )
+        reversed = run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 16 ? [OrderIntent(Buy, 1, 102), CancelIntent(999)] : nothing,
+        )
+        reversed_row = only(filter(row -> row["info_sequence"] == 16, reversed.trajectories))
+        reversed_prediction = only(filter(row -> row["sequence"] == 16, reversed.predictions))
+        @test reversed_row["outcome"]["status"] == "no_fill"
+        @test isempty(reversed_row["outcome"]["horizons"])
+        @test reversed_prediction["accepted"] == 1
+        @test reversed_prediction["rejected"] == 1
     end
 end
 
