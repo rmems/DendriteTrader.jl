@@ -599,7 +599,7 @@ end
     far_wall = OutcomeHorizonSpec("far", :wall_ns; ns = typemax(Int64))
     short_wall = OutcomeHorizonSpec("short", :wall_ns; ns = 11)
     @test ex._horizon_end_step(outcome_view(ledger), far_wall, 1) === nothing
-    @test ex._horizon_end_step(outcome_view(ledger), short_wall, 1) == 3
+    @test ex._horizon_end_step(outcome_view(ledger), short_wall, 1) == 2
     tied = [lp(1, 0), lp(2, 0), lp(2, 0), lp(3, 0)]
     @test ex._horizon_end_step(
         outcome_view(tied),
@@ -971,6 +971,28 @@ end
         @test length(result.simulation.fills) == 1
         @test haskey(row["outcome"], "wall")
         @test row["outcome_end_ts_ns"]["wall"] == 1950
+    end
+end
+
+@testset "wall deadline within validation retains reward" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        horizons = "[[outcomes.horizons]]\nname = \"wall\"\nkind = \"wall_ns\"\nns = 15\n"
+        path = _exp_config(
+            dir;
+            splits,
+            policy = "name = \"external\"\nhorizon_events = 2",
+            outcomes = horizons,
+        )
+        decide =
+            ctx ->
+                ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(row -> row["sequence_id"] == 16, result.snn))
+        @test haskey(row["outcome"], "wall")
+        @test row["outcome_end_ts_ns"]["wall"] == 1765
+        @test result.metrics["outcomes"]["validation"]["wall"]["count"] > 0
     end
 end
 

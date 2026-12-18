@@ -292,6 +292,7 @@ function _outcome_aggregates(
     trajectories,
     horizons,
     phase_ends = fill(typemax(Int), length(trajectories)),
+    ledger = nothing,
 )
     aggregates = Dict{String, Any}()
     for spec in horizons
@@ -317,6 +318,12 @@ function _outcome_aggregates(
                     ) || row["outcome"]["horizons"][spec.name]["decision_fills"] > 0
                 ) &&
                 row["outcome"]["horizons"][spec.name]["end_step"] <= phase_end &&
+                (
+                    spec.kind != :wall_ns ||
+                    ledger === nothing ||
+                    phase_end >= length(ledger) ||
+                    Int128(row["decision_ts_ns"]) + spec.ns < ledger[phase_end + 1].ts_ns
+                ) &&
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
         isempty(outcomes) && continue
@@ -1193,12 +1200,13 @@ function _forecast_metrics(config, snapshots, phase, calls)
     return results
 end
 
-function _outcomes_by_phase(trajectories, horizons, phase_ends)
+function _outcomes_by_phase(trajectories, horizons, phase_ends, ledger = nothing)
     return Dict(
         phase_name => _outcome_aggregates(
             trajectories[findall(row -> row["phase"] == phase_name, trajectories)],
             horizons,
             phase_ends[findall(row -> row["phase"] == phase_name, trajectories)],
+            ledger,
         ) for phase_name in ("validation", "test")
     )
 end
@@ -1236,7 +1244,7 @@ function _experiment_metrics(config, result, calls, trajectories, phase, run_id,
             Simulation._metrics_dict(result.metrics),
             Dict("drawdown_sampling" => "ledger_steps"),
         ),
-        "outcomes" => _outcomes_by_phase(trajectories, config.horizons, phase_ends),
+        "outcomes" => _outcomes_by_phase(trajectories, config.horizons, phase_ends, result.ledger),
         "reconciliation_errors" => reconciliation_errors(result),
         "diagnostics" => diagnostics,
     )

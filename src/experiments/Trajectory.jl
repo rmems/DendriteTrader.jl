@@ -410,7 +410,7 @@ _decision_fills(view::_OutcomeView, decision_id) =
 _decision_orders(view::_OutcomeView, decision_id) =
     get(view.orders_by_decision, decision_id, PaperOrder[])
 
-# Steps strictly after the decision step at which the horizon resolves; `nothing`
+# Ledger step at which the horizon resolves; `nothing`
 # when the run ends first (recorded as a session-end fallback, never extrapolated).
 function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decision_step::Int)
     ledger = view.ledger
@@ -421,24 +421,13 @@ function _horizon_end_step(view::_OutcomeView, spec::OutcomeHorizonSpec, decisio
     elseif spec.kind == :wall_ns
         cutoff = Int128(ledger[decision_step].ts_ns) + spec.ns
         cutoff > last(ledger).ts_ns && return nothing
-        lo, hi = decision_step + 1, length(ledger)
+        lo, hi = decision_step, length(ledger)
         while lo < hi
-            mid = lo + (hi - lo) ÷ 2
-            if ledger[mid].ts_ns < cutoff
-                lo = mid + 1
+            mid = lo + (hi - lo + 1) ÷ 2
+            if ledger[mid].ts_ns <= cutoff
+                lo = mid
             else
-                hi = mid
-            end
-        end
-        if ledger[lo].ts_ns == cutoff
-            hi = length(ledger)
-            while lo < hi
-                mid = lo + (hi - lo + 1) ÷ 2
-                if ledger[mid].ts_ns <= cutoff
-                    lo = mid
-                else
-                    hi = mid - 1
-                end
+                hi = mid - 1
             end
         end
         return lo
@@ -832,6 +821,12 @@ function _snn_row(
                covered &&
                !_stale_outcome(outcome) &&
                outcome["end_step"] <= phase_end &&
+               (
+                   spec.kind != :wall_ns ||
+                   phase_end == length(view.ledger) ||
+                   Int128(view.ledger[decision_step].ts_ns) + spec.ns <
+                   view.ledger[phase_end + 1].ts_ns
+               ) &&
                (!submits || outcome["decision_fills"] > 0)
                 outcomes[spec.name] = outcome["paper_pnl_subunits"]
                 outcome_end_ts_ns[spec.name] = outcome["end_ts_ns"]
