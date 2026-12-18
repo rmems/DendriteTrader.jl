@@ -4,7 +4,6 @@ using Test
 using JSON
 using LinearAlgebra
 using SHA
-using Serialization
 using TOML
 using DendriteTrader
 
