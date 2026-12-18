@@ -1584,3 +1584,22 @@ end
         end
     end
 end
+
+@testset "publication rejects modified environment metadata" begin
+    mktempdir() do dir
+        for key in (
+            "julia_version",
+            "git_commit",
+            "source_sha256",
+            "loaded_source_sha256",
+            "dependencies",
+            "manifest_toml_sha256",
+        )
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            result.manifest["code"][key] = "altered"
+            out = joinpath(dir, "out-" * key)
+            @test_throws ArgumentError write_artifacts(result, out)
+            @test isempty(readdir(out))
+        end
+    end
+end
