@@ -1617,3 +1617,28 @@ end
         end
     end
 end
+
+@testset "comparison ignores equivalent checkout paths" begin
+    mktempdir() do dir
+        first_run = run_experiment(load_experiment_config(_exp_config(dir)))
+        second_run = run_experiment(load_experiment_config(_exp_config(dir)))
+        code = second_run.manifest["code"]
+        code["active_project"] = joinpath(dir, "other", "Project.toml")
+        code["loaded_project"] = code["active_project"]
+        keys = (
+            "julia_version",
+            "git_commit",
+            "source_sha256",
+            "loaded_source_sha256",
+            "loaded_project",
+            "active_project",
+            "loaded_manifest_sha256",
+            "dependencies",
+            "manifest_toml_sha256",
+        )
+        environment = Dict(key => code[key] for key in keys)
+        second_run.manifest["hashes"]["environment_sha256"] =
+            bytes2hex(sha256(DendriteTrader.Experiments._canon(environment)))
+        @test length(compare_experiments([first_run, second_run])) == 2
+    end
+end

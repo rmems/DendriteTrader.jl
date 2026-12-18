@@ -862,11 +862,14 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("loaded source differs from source on disk"))
         bytes2hex(sha256(_canon(environment))) == result.manifest["hashes"]["environment_sha256"] ||
             throw(ArgumentError("experiment environment changed since the run"))
+        comparison_environment = copy(environment)
+        delete!(comparison_environment, "loaded_project")
+        delete!(comparison_environment, "active_project")
         config = result.config
         return _canon(
             Dict(
                 "dataset" => result.dataset_sha256,
-                "environment" => environment,
+                "environment" => comparison_environment,
                 "simulation" => result.simulation.assumptions,
                 "initial_cash_subunits" => result.simulation.initial_cash_subunits,
                 "seed" => string(config.seed),
