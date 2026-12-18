@@ -1109,3 +1109,28 @@ end
         @test_throws ArgumentError compare_experiments([result])
     end
 end
+
+@testset "all-mode validation discloses prior exposure" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"all\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        session = joinpath(dir, "session.jsonl")
+        data = replace(
+            read(session, String),
+            _exp_event_json(_exp_events()[14]) =>
+                _exp_event_json(_exp_tp(14, 1650, Sell, 101, 100)),
+        )
+        write(session, data)
+        decide = ctx -> ctx.info_sequence == 10 ? OrderIntent(Buy, 1, 101) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test any(fill -> fill.exchange_ts_ns == 1650, result.simulation.fills)
+        @test all(
+            row -> row["prior_phase_exposure"],
+            filter(row -> row["phase"] == "validation", result.snn),
+        )
+        @test all(
+            row -> row["prior_phase_exposure"],
+            filter(row -> row["phase"] == "validation", result.trajectories),
+        )
+    end
+end

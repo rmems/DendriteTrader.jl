@@ -357,4 +357,5 @@ reconciles
 In `validation_test` mode the paper account and resting orders continue across phases.
 Test rewards and metrics can therefore include exposure from validation actions; exports
 label test rows with `prior_phase_exposure`, and metrics report the continuous exposure.
+In `all` mode validation can also inherit exposure from training and embargo orders.
 Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.

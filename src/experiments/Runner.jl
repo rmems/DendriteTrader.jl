@@ -612,10 +612,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     # Validation orders and account state may persist into test in continuous runs.
     if config.evaluate_on != :test
         for row in snn
-            row["prior_phase_exposure"] = row["phase"] == "test"
+            row["prior_phase_exposure"] =
+                row["phase"] == "test" ||
+                (config.evaluate_on == :all && row["phase"] == "validation")
         end
         for row in trajectories
-            row["prior_phase_exposure"] = row["phase"] == "test"
+            row["prior_phase_exposure"] =
+                row["phase"] == "test" ||
+                (config.evaluate_on == :all && row["phase"] == "validation")
         end
     end
 
