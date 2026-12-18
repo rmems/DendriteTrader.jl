@@ -1599,6 +1599,7 @@ end
             "source_sha256",
             "loaded_source_sha256",
             "dependencies",
+            "loaded_dependencies_match",
             "manifest_toml_sha256",
         )
             result = run_experiment(load_experiment_config(_exp_config(dir)))
@@ -1640,6 +1641,7 @@ end
             "active_project",
             "loaded_manifest_sha256",
             "dependencies",
+            "loaded_dependencies_match",
             "manifest_toml_sha256",
         )
         environment = Dict(key => code[key] for key in keys)
@@ -1671,4 +1673,13 @@ end
         result = run_experiment(load_experiment_config(path))
         @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
     end
+end
+
+@testset "loaded dependency versions must match manifest" begin
+    ex = DendriteTrader.Experiments
+    deps, _ = ex._dependency_provenance()
+    @test ex._loaded_dependencies_match(deps)
+    altered = deepcopy(deps)
+    altered["JSON"][1]["version"] = "0.0.0"
+    @test !ex._loaded_dependencies_match(altered)
 end

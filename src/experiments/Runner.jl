@@ -200,6 +200,31 @@ function _source_fingerprint()
     return bytes2hex(sha256(_canon(entries)))
 end
 
+function _loaded_dependencies_match(deps)
+    deps === nothing && return false
+    for (id, mod) in Base.loaded_modules
+        entries = get(deps, id.name, nothing)
+        entries === nothing && continue
+        matching = filter(entry -> entry["uuid"] == string(id.uuid), entries)
+        isempty(matching) && continue
+        loaded_path = pathof(mod)
+        resolved_path = Base.locate_package(id)
+        (
+            loaded_path !== nothing &&
+            resolved_path !== nothing &&
+            isfile(loaded_path) &&
+            isfile(resolved_path) &&
+            Base.Filesystem.samefile(loaded_path, resolved_path)
+        ) || return false
+        version = Base.pkgversion(mod)
+        any(
+            entry -> entry["version"] === nothing || string(version) == entry["version"],
+            matching,
+        ) || return false
+    end
+    return true
+end
+
 function _code_provenance()
     root = realpath(dirname(dirname(@__DIR__)))
     git_root = _git("rev-parse", "--show-toplevel")
@@ -221,6 +246,7 @@ function _code_provenance()
         "active_project" => Base.active_project(),
         "loaded_manifest_sha256" => _LOADED_MANIFEST_SHA[],
         "dependencies" => deps,
+        "loaded_dependencies_match" => _loaded_dependencies_match(deps),
         "manifest_toml_sha256" => manifest_sha,
         "os" => String(Sys.KERNEL),
         "arch" => String(Sys.ARCH),
@@ -787,6 +813,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "active_project" => manifest["code"]["active_project"],
                     "loaded_manifest_sha256" => manifest["code"]["loaded_manifest_sha256"],
                     "dependencies" => manifest["code"]["dependencies"],
+                    "loaded_dependencies_match" =>
+                        manifest["code"]["loaded_dependencies_match"],
                     "manifest_toml_sha256" => manifest["code"]["manifest_toml_sha256"],
                 ),
             ),
@@ -859,8 +887,11 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "active_project" => result.manifest["code"]["active_project"],
             "loaded_manifest_sha256" => result.manifest["code"]["loaded_manifest_sha256"],
             "dependencies" => result.manifest["code"]["dependencies"],
+            "loaded_dependencies_match" => result.manifest["code"]["loaded_dependencies_match"],
             "manifest_toml_sha256" => result.manifest["code"]["manifest_toml_sha256"],
         )
+        environment["loaded_dependencies_match"] ||
+            throw(ArgumentError("loaded dependencies differ from active manifest"))
         environment["loaded_project"] == environment["active_project"] &&
         environment["loaded_manifest_sha256"] == environment["manifest_toml_sha256"] ||
             throw(ArgumentError("loaded dependency environment differs from active project"))

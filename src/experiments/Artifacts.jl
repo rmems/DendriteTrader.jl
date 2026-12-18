@@ -221,6 +221,7 @@ function _publish_artifacts(result, output)
             "active_project",
             "loaded_manifest_sha256",
             "dependencies",
+            "loaded_dependencies_match",
             "manifest_toml_sha256",
         )
     )
