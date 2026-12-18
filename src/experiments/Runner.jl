@@ -475,14 +475,24 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     end
 
     blas_config = BLAS.get_config()
-    blas_libraries = [
-        Dict(
+    blas_libraries = map(blas_config.loaded_libs) do lib
+        path = try
+            Base.Libc.Libdl.dlpath(lib.handle)
+        catch
+            nothing
+        end
+        digest = try
+            path === nothing ? nothing : bytes2hex(open(sha256, path))
+        catch
+            nothing
+        end
+        Dict{String, Any}(
             "name" => basename(lib.libname),
             "interface" => String(lib.interface),
-            "sha256" => bytes2hex(open(sha256, lib.libname)),
+            "sha256" => digest,
             "active_forwards" => bytes2hex(lib.active_forwards),
-        ) for lib in blas_config.loaded_libs
-    ]
+        )
+    end
     default_forward = BLAS.lbt_get_default_func()
     attributed = all((:ilp64, :lp64)) do interface
         all(enumerate(blas_config.exported_symbols)) do (index, symbol)
@@ -501,6 +511,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         "threads" => BLAS.get_num_threads(),
         "libraries" => blas_libraries,
         "all_forwards_attributed" => attributed,
+        "thread_settings_verified" =>
+            length(blas_libraries) == 1 &&
+            occursin("openblas", lowercase(only(blas_libraries)["name"])),
     )
     model = _build_model(config)
     if model !== nothing
@@ -1007,6 +1020,9 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("loaded dependencies differ from active manifest"))
         environment["blas_backend"]["all_forwards_attributed"] ||
             throw(ArgumentError("BLAS contains unattributed routine targets"))
+        environment["blas_backend"]["thread_settings_verified"] &&
+        all(lib -> lib["sha256"] !== nothing, environment["blas_backend"]["libraries"]) ||
+            throw(ArgumentError("BLAS backend or thread settings cannot be verified"))
         environment["loaded_project"] == environment["active_project"] &&
         environment["loaded_manifest_sha256"] == environment["manifest_toml_sha256"] ||
             throw(ArgumentError("loaded dependency environment differs from active project"))

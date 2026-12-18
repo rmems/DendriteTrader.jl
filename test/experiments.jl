@@ -1810,6 +1810,22 @@ end
             @test_throws ArgumentError compare_experiments([first_run, reseal(second_run)])
             code[key] = original
         end
+        for field in ("thread_settings_verified", "all_forwards_attributed")
+            code["blas_backend"][field] = false
+            second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+                sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+            )
+            @test_throws ArgumentError compare_experiments([reseal(second_run)])
+            code["blas_backend"][field] = true
+        end
+        library = first(code["blas_backend"]["libraries"])
+        digest = library["sha256"]
+        library["sha256"] = nothing
+        second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+            sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+        )
+        @test_throws ArgumentError compare_experiments([reseal(second_run)])
+        library["sha256"] = digest
         code["dependencies"]["JSON"][1]["git_tree_sha1"] = "different-tree"
         second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
             sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),

@@ -254,6 +254,9 @@ metrics report run-level PnL. `compare_experiments` compares independently
 produced test-only runs after checking their shared data, split, risk, execution,
 seed and horizon assumptions. A neural candidate can be supplied through the
 external-policy callbacks; only qualified candidates should be compared.
+Comparisons require a verifiable single OpenBLAS backend, its loaded library checksum,
+thread count and attributed routine routing. Other backend configurations can run and
+publish artifacts, but are rejected for comparison until their settings can be verified.
 Forecast scores include the multiclass Brier score and per-class error rates,
 with validation and test reported separately. Overlapping window statistics are
 not trade win rates. The manifest records code provenance (including
