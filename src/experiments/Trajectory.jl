@@ -594,7 +594,11 @@ function _outcome_dict(call, records, view::_OutcomeView, horizons, decision_ste
     decision_fills = [f for (f, _) in _decision_fills(view, call.decision_id)]
     status =
         _decision_status(call, records, decision_fills, _decision_orders(view, call.decision_id))
-    if status == "rejected" || status == "rejected_at_activation"
+    submit_records = [r for r in records if r.action == :submit]
+    all_submissions_rejected = !isempty(submit_records) && all(r -> !r.accepted, submit_records)
+    if status == "rejected" ||
+       status == "rejected_at_activation" ||
+       (all_submissions_rejected && isempty(decision_fills))
         # A rejected decision never traded; attaching equity deltas would fabricate PnL.
         return Dict{String, Any}("status" => status, "horizons" => Dict{String, Any}())
     end

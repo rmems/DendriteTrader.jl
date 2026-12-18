@@ -1898,3 +1898,27 @@ end
         end
     end
 end
+
+@testset "accepted cancel cannot label rejected submission" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"all\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        decide =
+            ctx -> begin
+                if ctx.info_sequence == 13
+                    OrderIntent(Buy, 1, 10000; time_in_force = :ioc)
+                elseif ctx.info_sequence == 14
+                    OrderIntent(Buy, 1, 99)
+                elseif ctx.info_sequence == 15
+                    [CancelIntent(only(ctx.open_orders).order_id), OrderIntent(Buy, 101, 10000)]
+                else
+                    nothing
+                end
+            end
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(row -> row["info_sequence"] == 15, result.trajectories))
+        @test any(i -> i["action"] == "cancel" && i["accepted"], row["decision"]["intents"])
+        @test any(i -> i["action"] == "submit" && !i["accepted"], row["decision"]["intents"])
+        @test isempty(row["outcome"]["horizons"])
+    end
+end
