@@ -1429,3 +1429,15 @@ end
         @test compare_experiments([result])[1]["diagnostics"]["diagnostic_zero_latency"] === true
     end
 end
+
+@testset "comparison detects changed execution assumptions" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        @test result.manifest["assumptions"] !== result.simulation.assumptions
+        result.manifest["assumptions"]["fees"]["taker_fee_ppm"] = 123
+        @test result.simulation.assumptions["fees"]["taker_fee_ppm"] != 123
+        @test_throws ArgumentError write_artifacts(result, joinpath(dir, "out"))
+        result.simulation.assumptions["fees"]["taker_fee_ppm"] = 123
+        @test_throws ArgumentError compare_experiments([result])
+    end
+end

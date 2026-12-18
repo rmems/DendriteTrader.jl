@@ -730,6 +730,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         end
     end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
+    manifest["hashes"]["assumptions_sha256"] = bytes2hex(sha256(_canon(result.assumptions)))
     manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
     manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))
     manifest["hashes"]["metrics_sha256"] = bytes2hex(sha256(_canon(metrics) * "\n"))
@@ -777,6 +778,9 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         bytes2hex(sha256(_canon(result.metrics) * "\n")) ==
         result.manifest["hashes"]["metrics_sha256"] ||
             throw(ArgumentError("experiment metrics changed since the run"))
+        bytes2hex(sha256(_canon(result.simulation.assumptions))) ==
+        result.manifest["hashes"]["assumptions_sha256"] ||
+            throw(ArgumentError("experiment assumptions changed since the run"))
         config = result.config
         return _canon(
             Dict(
@@ -1034,7 +1038,7 @@ function _experiment_manifest(
                 "ns" => spec.ns,
             ) for spec in config.horizons
         ],
-        "assumptions" => result.assumptions,
+        "assumptions" => deepcopy(result.assumptions),
         "diagnostics" => Dict{String, Any}(
             "diagnostic_zero_latency" => !isempty(zero_latency),
             "zero_latency_components" => zero_latency,
