@@ -937,6 +937,7 @@ end
                     "max_favorable_excursion_subunits" => nothing,
                     "end_reason" => reason,
                     "end_step" => 3,
+                    "decision_fills" => 1,
                     "market_covered" => true,
                 ),
             ),
@@ -964,6 +965,10 @@ end
     validation["decision"]["intents"] = [Dict("action" => "submit")]
     @test DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"]["events"]["count"] ==
           1
+    validation["outcome"]["horizons"]["events"]["decision_fills"] = 0
+    @test isempty(
+        DendriteTrader.Experiments._outcomes_by_phase([validation], [spec], [3])["validation"],
+    )
     @test isempty(
         DendriteTrader.Experiments._outcome_aggregates([row("horizon_reached", 10)], [spec], [2]),
     )

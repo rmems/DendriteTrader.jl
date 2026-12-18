@@ -230,6 +230,12 @@ function _outcome_aggregates(
                 ) &&
                 row["phase"] in ("validation", "test") &&
                 haskey(row["outcome"]["horizons"], spec.name) &&
+                (
+                    !any(
+                        intent -> get(intent, "action", "") == "submit",
+                        get(row["decision"], "intents", []),
+                    ) || row["outcome"]["horizons"][spec.name]["decision_fills"] > 0
+                ) &&
                 row["outcome"]["horizons"][spec.name]["end_step"] <= phase_end &&
                 row["outcome"]["horizons"][spec.name]["paper_pnl_subunits"] !== nothing
         ]
