@@ -969,3 +969,16 @@ end
         @test occursin("RollingZScore fitted on train", read(joinpath(out, "summary.md"), String))
     end
 end
+
+@testset "publication checks directory collisions before payload writes" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        out = mkdir(joinpath(dir, "out"))
+        payload = joinpath(out, "metrics.json")
+        write(payload, "original")
+        mkdir(joinpath(out, "manifest.json"))
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test read(payload, String) == "original"
+        @test sort(readdir(out)) == ["manifest.json", "metrics.json"]
+    end
+end

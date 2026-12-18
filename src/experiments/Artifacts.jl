@@ -168,6 +168,8 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     )
     for name in (ARTIFACT_FILES..., basename(lock_path))
         destination = joinpath(output, name)
+        isdir(destination) &&
+            throw(ArgumentError("artifact destination is a directory: $(destination)"))
         candidate = ispath(destination) ? realpath(destination) : destination
         for (input, identity) in inputs
             same_path =
