@@ -118,6 +118,19 @@ end
 """Copy up to `depth` price levels per side, sorting bids down and asks up."""
 function snapshot(book::OrderBookState; depth::Integer = typemax(Int))
     depth >= 0 || throw(ArgumentError("depth must be non-negative"))
+    if depth == 1
+        bid = best_bid(book)
+        ask = best_ask(book)
+        return BookSnapshot(
+            book.venue,
+            book.instrument,
+            book.exchange_ts_ns,
+            book.receive_ts_ns,
+            book.sequence,
+            bid === nothing ? Pair{Int64, Int64}[] : [bid],
+            ask === nothing ? Pair{Int64, Int64}[] : [ask],
+        )
+    end
     bids = sort!(collect(book.bids); by = first, rev = true)
     asks = sort!(collect(book.asks); by = first)
     limit = Int(depth)

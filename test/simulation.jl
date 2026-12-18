@@ -256,6 +256,51 @@ function _random_queue_case(seed::Integer; steps::Integer = 24, stale_feed::Bool
 end
 
 @testset "Paper simulation (RM-1864)" begin
+    @testset "late market receipt without reports remains valid" begin
+        events = vcat(_base_events(), MarketEvent[_bd(3, 200, Bid, 90, 1; recv = typemax(Int64))])
+        result = simulate!(_portfolio(), _session(events), _ -> nothing; config = _config(5))
+        @test isempty(result.decisions)
+        @test isempty(result.orders)
+        @test isempty(result.fills)
+    end
+    @testset "late cancel remains in simulator decisions" begin
+        events = vcat(
+            _base_events(),
+            MarketEvent[_bd(3, 120, Bid, 90, 1), _bd(4, 140, Bid, 90, 1), _bd(5, 200, Bid, 90, 1)],
+        )
+        config = SimulationConfig(; latency = FixedLatency(5; cancel_ns = 50))
+        decide =
+            ctx ->
+                ctx.info_sequence == 3 ? OrderIntent(Buy, 1, 99) :
+                ctx.info_sequence == 4 ? CancelIntent(1) : nothing
+        hold = ctx -> ctx.info_sequence == 3 ? OrderIntent(Buy, 1, 99) : nothing
+        result = simulate!(
+            _portfolio(),
+            _session(events),
+            decide;
+            config,
+            action_deadline = ctx -> ctx.decision_ts_ns + 30,
+        )
+        baseline = simulate!(
+            _portfolio(),
+            _session(events),
+            hold;
+            config,
+            action_deadline = ctx -> ctx.decision_ts_ns + 30,
+        )
+        record = only(filter(record -> record.action == :cancel, result.decisions))
+        @test !record.accepted
+        @test record.reason == "phase_deadline"
+        @test record.effective_ts_ns === nothing
+        @test only(result.orders).terminal_reason != "user_cancel"
+        @test result.result_hash != baseline.result_hash
+        document = parity_document(result, "late-cancel")
+        @test any(
+            event -> event["kind"] == "reject" && event["reason"] == "phase_deadline",
+            document["events"],
+        )
+        @test run_parity_fixture(JSON.parse(JSON.json(document)))[1]
+    end
     @testset "Incremental queues survive partial fills, middle/head cancels and rejoin" begin
         events = vcat(
             _base_events(),
@@ -1556,6 +1601,15 @@ end
             _session(events),
             peeking;
             config = _config(0),
+        )
+        @test (portfolio.cash_subunits, length(portfolio.audit)) == before
+        deadline_peeking = ctx -> ctx.decision_ts_ns + (first(labels).label == Up ? 6 : 1)
+        @test_throws ArgumentError simulate!(
+            portfolio,
+            _session(events),
+            ctx -> OrderIntent(Buy, 1, 102);
+            config = _config(5),
+            action_deadline = deadline_peeking,
         )
         @test (portfolio.cash_subunits, length(portfolio.audit)) == before
         # Pinned limit of the best-effort scan (documented as 4 levels, counting the

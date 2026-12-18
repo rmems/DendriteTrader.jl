@@ -286,6 +286,7 @@ include("Parity.jl")
 # ── Simulator state ──────────────────────────────────────────────────────────
 
 const _RANK_VENUE = 0
+const _RANK_PHASE_EXPIRY = -1
 const _RANK_ACTIVATION = 1
 const _RANK_CANCEL = 2
 const _RANK_OBSERVATION = 3
@@ -354,6 +355,7 @@ function _own_ahead(state::_SimState, order::PaperOrder)
 end
 
 function _queue_terminal!(state::_SimState, order::PaperOrder)
+    Int128(order.terminal_ts_ns) + state.config.latency.report_ns > typemax(Int64) && return nothing
     push!(
         state.indexes.reports,
         _Report(
@@ -449,6 +451,8 @@ function _record_fill!(
     # reused portfolio, never an idempotent replay.
     haskey(p.applied, fill_id) &&
         _fail(:duplicate_fill_conflict, "simulator fill id $(fill_id) already applied")
+    Int128(ts) + state.config.latency.report_ns <= typemax(Int64) ||
+        throw(ArgumentError("fill report time exceeds the replay clock range"))
     apply_fill!(p, fill_id, ts, p.instrument, side, price, qty, fee)
     fill = Fill(
         fill_id,
@@ -796,11 +800,28 @@ function _normalize_intents(output)
     return intents
 end
 
-function _submit!(state::_SimState, ctx::DecisionContext, decision_id::Int64, intent::OrderIntent)
+function _submit!(
+    state::_SimState,
+    ctx::DecisionContext,
+    decision_id::Int64,
+    intent::OrderIntent,
+    deadline = nothing,
+)
     order_id = Int64(length(state.orders) + 1)
     reason = _risk_reject_reason(state, intent)
     decision_ts = ctx.decision_ts_ns
-    activation = reason === nothing ? activation_time(state.config.latency, decision_ts) : nothing
+    wide_activation = Int128(decision_ts) + state.config.latency.order_entry_ns
+    unbounded = deadline !== nothing && deadline > typemax(Int64)
+    blocked =
+        reason === nothing && deadline !== nothing && !unbounded && wide_activation >= deadline
+    beyond_clock = reason === nothing && unbounded && wide_activation > typemax(Int64)
+    activation = if reason !== nothing
+        nothing
+    elseif blocked || beyond_clock
+        wide_activation
+    else
+        activation_time(state.config.latency, decision_ts)
+    end
     order = PaperOrder(
         order_id,
         decision_id,
@@ -824,7 +845,11 @@ function _submit!(state::_SimState, ctx::DecisionContext, decision_id::Int64, in
     if reason === nothing
         state.indexes.live_count += 1
         _change_live!(state, order, Int64(0), order.remaining_lots)
-        _schedule!(state, activation, _RANK_ACTIVATION, order_id)
+        if blocked
+            _schedule!(state, Int64(deadline), _RANK_PHASE_EXPIRY, order_id)
+        elseif !beyond_clock
+            _schedule!(state, activation, _RANK_ACTIVATION, order_id)
+        end
     else
         order.terminal_ts_ns = decision_ts
         order.terminal_reason = reason
@@ -855,7 +880,7 @@ function _submit!(state::_SimState, ctx::DecisionContext, decision_id::Int64, in
             intent.tag,
             reason === nothing,
             reason,
-            activation,
+            activation === nothing || activation > typemax(Int64) ? nothing : Int64(activation),
             ctx.reported_inventory_lots,
         ),
     )
@@ -867,19 +892,27 @@ function _request_cancel!(
     ctx::DecisionContext,
     decision_id::Int64,
     intent::CancelIntent,
+    deadline = nothing,
 )
     decision_ts = ctx.decision_ts_ns
     valid = 1 <= intent.order_id <= length(state.orders) && _is_live(state.orders[intent.order_id])
-    effective = valid ? cancel_effective_time(state.config.latency, decision_ts) : nothing
-    valid && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
-    if !valid
+    wide_cancel = Int128(decision_ts) + state.config.latency.cancel_ns
+    late = deadline !== nothing && deadline <= typemax(Int64) && wide_cancel >= deadline
+    beyond_clock = deadline !== nothing && deadline > typemax(Int64) && wide_cancel > typemax(Int64)
+    accepted = valid && !late && !beyond_clock
+    effective = accepted ? cancel_effective_time(state.config.latency, decision_ts) : nothing
+    accepted && _schedule!(state, effective, _RANK_CANCEL, intent.order_id)
+    rejection_reason =
+        !valid ? "cancel_unknown_or_terminal" :
+        late ? "phase_deadline" : beyond_clock ? "cancel_after_replay_clock" : nothing
+    if !accepted
         record_non_fill!(
             state.portfolio,
             :reject,
             _order_ref(state.run, intent.order_id),
             decision_ts,
             state.portfolio.instrument,
-            "cancel_unknown_or_terminal",
+            rejection_reason,
         )
     end
     push!(
@@ -897,8 +930,8 @@ function _request_cancel!(
             nothing,
             false,
             "",
-            valid,
-            valid ? nothing : "cancel_unknown_or_terminal",
+            accepted,
+            rejection_reason,
             effective,
             ctx.reported_inventory_lots,
         ),
@@ -906,7 +939,38 @@ function _request_cancel!(
     return nothing
 end
 
-function _observe!(state::_SimState, session::ReplaySession, event::MarketEvent, ts::Int64, decide)
+function _observe!(
+    state::_SimState,
+    session::ReplaySession,
+    event::MarketEvent,
+    ts::Int64,
+    decide,
+    action_deadline,
+)
+    # The callback sees the modeled availability clock, never a later recorded receipt.
+    event = if event isa BookDelta
+        BookDelta(
+            event.venue,
+            event.instrument,
+            event.exchange_ts_ns,
+            ts,
+            event.sequence,
+            event.side,
+            event.price_ticks,
+            event.size_delta,
+        )
+    else
+        TradePrint(
+            event.venue,
+            event.instrument,
+            event.exchange_ts_ns,
+            ts,
+            event.sequence,
+            event.aggressor_side,
+            event.price_ticks,
+            event.size,
+        )
+    end
     apply!(state.observed, event; policy = session.policy)
     snap = snapshot(state.observed)
     features = nothing
@@ -940,11 +1004,16 @@ function _observe!(state::_SimState, session::ReplaySession, event::MarketEvent,
     )
     state.decision_counter += 1
     decision_id = state.decision_counter
-    for intent in _normalize_intents(decide(ctx))
+    intents = _normalize_intents(decide(ctx))
+    deadline = action_deadline === nothing || isempty(intents) ? nothing : action_deadline(ctx)
+    deadline === nothing ||
+        (deadline isa Integer && deadline > ts) ||
+        throw(ArgumentError("action deadline must be an integer after the decision"))
+    for intent in intents
         if intent isa OrderIntent
-            _submit!(state, ctx, decision_id, intent)
+            _submit!(state, ctx, decision_id, intent, deadline)
         else
-            _request_cancel!(state, ctx, decision_id, intent)
+            _request_cancel!(state, ctx, decision_id, intent, deadline)
         end
     end
     return nothing
@@ -1058,7 +1127,7 @@ function _assumptions(config::SimulationConfig, portfolio::PaperPortfolio, sessi
 end
 
 """
-    simulate!(portfolio, session, decide; config) -> SimulationResult
+    simulate!(portfolio, session, decide; config, action_deadline=nothing) -> SimulationResult
 
 Run a deterministic paper simulation of `session` and commit the resulting state to
 `portfolio` only if the whole run succeeds (any error leaves `portfolio` unchanged).
@@ -1068,6 +1137,12 @@ the event becomes observable under `config.feed`, and returns `nothing`, an
 `OrderIntent`/`CancelIntent`, or a vector of them. Orders are risk-checked at the
 decision time (a rejection mutates nothing but the audit trail) and activated at
 `decision_ts + config.latency.order_entry_ns`.
+
+An optional `action_deadline(ctx)` supplies an exclusive cutoff after the decision.
+Orders that would activate at or after it remain pending until the cutoff, then expire;
+cancellation requests that would take effect at or after it do not execute.
+A cutoff beyond `typemax(Int64)` denotes an unbounded phase. Orders whose activation
+is beyond the replay clock remain pending until session-end expiry.
 
 Requires a **fresh** portfolio (no committed simulation run and an empty audit trail),
 `portfolio.instrument == session.instrument`, `qty_scale == 1` (so every partial fill
@@ -1080,6 +1155,7 @@ function simulate!(
     session::ReplaySession,
     decide;
     config::SimulationConfig,
+    action_deadline = nothing,
 )
     portfolio.simulation_runs == 0 && isempty(portfolio.audit) || throw(
         ArgumentError(
@@ -1095,6 +1171,7 @@ function simulate!(
     abs(portfolio.inventory_lots) <= config.limits.max_inventory_lots ||
         throw(ArgumentError("initial inventory exceeds max_inventory_lots"))
     _assert_label_free(decide)
+    action_deadline === nothing || _assert_label_free(action_deadline)
 
     events = session.events
     available = [available_time(config.feed, event) for event in events]
@@ -1169,7 +1246,11 @@ function simulate!(
         elseif kind == :action
             action = popfirst!(state.actions)
             order = state.orders[action.order_id]
-            if action.rank == _RANK_ACTIVATION && venue_index > n && ts > last_venue_ts
+            if action.rank == _RANK_PHASE_EXPIRY
+                _is_live(order) &&
+                    _terminate!(state, order, :expired, :non_fill, ts, "phase_deadline")
+                _mark_point!(state, ts, :phase_expiry, order.order_id)
+            elseif action.rank == _RANK_ACTIVATION && venue_index > n && ts > last_venue_ts
                 # The activation is later than every replayed venue event, so there is no
                 # book state at or after it to trade against; the order never becomes
                 # active. An activation exactly at the final event's timestamp does activate
@@ -1195,7 +1276,7 @@ function simulate!(
         else
             event = events[observe_index]
             observe_index += 1
-            _observe!(state, session, event, ts, decide)
+            _observe!(state, session, event, ts, decide, action_deadline)
             _mark_point!(state, ts, :decision, state.decision_counter)
         end
     end
@@ -1208,6 +1289,10 @@ function simulate!(
     _mark_point!(state, end_ts, :session_end, 0)
 
     assumptions = _assumptions(config, working, session)
+    if action_deadline !== nothing
+        assumptions["action_deadline_model"] = "caller_defined"
+        assumptions["event_order"] = "time, then phase expiry < venue < activation < cancel < observation, then id"
+    end
     metrics = _metrics(state)
     payload = _canonical_payload(
         assumptions,
