@@ -256,6 +256,13 @@ function _random_queue_case(seed::Integer; steps::Integer = 24, stale_feed::Bool
 end
 
 @testset "Paper simulation (RM-1864)" begin
+    @testset "late market receipt without reports remains valid" begin
+        events = vcat(_base_events(), MarketEvent[_bd(3, 200, Bid, 90, 1; recv = typemax(Int64))])
+        result = simulate!(_portfolio(), _session(events), _ -> nothing; config = _config(5))
+        @test isempty(result.decisions)
+        @test isempty(result.orders)
+        @test isempty(result.fills)
+    end
     @testset "late cancel remains in simulator decisions" begin
         events = vcat(
             _base_events(),

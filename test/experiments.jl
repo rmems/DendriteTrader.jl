@@ -1480,6 +1480,8 @@ end
                 nothing
         result = run_experiment(load_experiment_config(path); decide)
         @test only(result.simulation.orders).terminal_reason == "phase_deadline"
+        @test any(point -> point.kind == :phase_expiry && point.ref == 1, result.simulation.ledger)
+        @test !any(point -> point.kind == :activation && point.ref == 1, result.simulation.ledger)
         @test isempty(result.simulation.fills)
         audit = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
         @test only(audit["decision"]["phase_blocked_intents"])["side"] == "buy"
@@ -1569,9 +1571,30 @@ end
             ),
         )
         write(path, replace(read(path, String), "report_ns = 5\n" => ""))
-        @test_throws ArgumentError run_experiment(
+        default_report = run_experiment(
             load_experiment_config(path);
             decide = ctx -> ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102) : nothing,
+        )
+        @test only(default_report.simulation.orders).terminal_reason == "session_end_unfilled"
+        write(
+            path,
+            replace(
+                read(path, String),
+                "order_entry_ns = 9223372036854775807" => "order_entry_ns = 5\nreport_ns = 9223372036854773807",
+            ),
+        )
+        empty_result = run_experiment(load_experiment_config(path); decide = _ -> nothing)
+        @test isempty(empty_result.simulation.fills)
+        filled = run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 19 ? OrderIntent(Buy, 1, 102; time_in_force = :ioc) : nothing,
+        )
+        @test length(filled.simulation.fills) == 1
+        @test_throws ArgumentError run_experiment(
+            load_experiment_config(path);
+            decide = ctx ->
+                ctx.info_sequence == 21 ? OrderIntent(Buy, 1, 102; time_in_force = :ioc) : nothing,
         )
     end
 end

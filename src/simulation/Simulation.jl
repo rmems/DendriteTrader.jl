@@ -451,6 +451,8 @@ function _record_fill!(
     # reused portfolio, never an idempotent replay.
     haskey(p.applied, fill_id) &&
         _fail(:duplicate_fill_conflict, "simulator fill id $(fill_id) already applied")
+    Int128(ts) + state.config.latency.report_ns <= typemax(Int64) ||
+        throw(ArgumentError("fill report time exceeds the replay clock range"))
     apply_fill!(p, fill_id, ts, p.instrument, side, price, qty, fee)
     fill = Fill(
         fill_id,
@@ -1173,9 +1175,6 @@ function simulate!(
 
     events = session.events
     available = [available_time(config.feed, event) for event in events]
-    latest_input_time = max(maximum(available), maximum(event.exchange_ts_ns for event in events))
-    Int128(latest_input_time) + config.latency.report_ns <= typemax(Int64) ||
-        throw(ArgumentError("report latency exceeds the replay clock range"))
     for index in eachindex(events)
         available[index] >= events[index].exchange_ts_ns ||
             throw(ArgumentError("an event cannot be observable before it occurs"))
@@ -1250,7 +1249,7 @@ function simulate!(
             if action.rank == _RANK_PHASE_EXPIRY
                 _is_live(order) &&
                     _terminate!(state, order, :expired, :non_fill, ts, "phase_deadline")
-                _mark_point!(state, ts, :activation, order.order_id)
+                _mark_point!(state, ts, :phase_expiry, order.order_id)
             elseif action.rank == _RANK_ACTIVATION && venue_index > n && ts > last_venue_ts
                 # The activation is later than every replayed venue event, so there is no
                 # book state at or after it to trade against; the order never becomes
