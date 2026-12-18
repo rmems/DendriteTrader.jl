@@ -803,9 +803,15 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     evaluated_ranges =
         config.evaluate_on == :test ? (split.test,) :
         config.evaluate_on == :validation_test ? (split.validation, split.test) :
-        (split.train, split.validation, split.test)
+        (
+            split.train,
+            (last(split.train) + 1):(first(split.validation) - 1),
+            split.validation,
+            (last(split.validation) + 1):(first(split.test) - 1),
+            split.test,
+        )
     if config.feed isa ReceiveTimestampFeed && any(evaluated_ranges) do range
-        all(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, range)
+        !isempty(range) && all(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, range)
     end
         for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
             push!(diagnostic["zero_latency_components"], "recorded_feed_delay_ns")

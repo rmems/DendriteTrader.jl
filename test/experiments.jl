@@ -1738,3 +1738,20 @@ end
         @test isempty(readdir(out))
     end
 end
+
+@testset "instantaneous embargo feed is diagnostic in all mode" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"all\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        lines = [
+            i in (11, 12, 17, 18) ?
+            replace(
+                _exp_event_json(e),
+                "\"receive_ts_ns\":$(e.receive_ts_ns)" => "\"receive_ts_ns\":$(e.exchange_ts_ns)",
+            ) : _exp_event_json(e) for (i, e) in enumerate(_exp_events())
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        result = run_experiment(load_experiment_config(path); decide = _ -> nothing)
+        @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
+    end
+end
