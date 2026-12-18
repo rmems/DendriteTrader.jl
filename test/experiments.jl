@@ -775,12 +775,12 @@ end
         manifest = joinpath(dir, "Custom.toml")
         write(manifest, "[[deps.Example]]\nversion = \"1.2.3\"\n")
         @test provenance(project) == (
-            Dict("Example" => [Dict("uuid" => nothing, "version" => "1.2.3")]),
+            Dict("Example" => [Dict("uuid" => nothing, "version" => "1.2.3", "path" => nothing)]),
             bytes2hex(sha256(read(manifest))),
         )
         write(manifest, "[[Example]]\nversion = \"2.0.0\"\n")
         @test provenance(project) == (
-            Dict("Example" => [Dict("uuid" => nothing, "version" => "2.0.0")]),
+            Dict("Example" => [Dict("uuid" => nothing, "version" => "2.0.0", "path" => nothing)]),
             bytes2hex(sha256(read(manifest))),
         )
         write(
@@ -788,8 +788,10 @@ end
             "[[deps.Example]]\nuuid = \"a\"\nversion = \"1\"\n[[deps.Example]]\nuuid = \"b\"\nversion = \"2\"\n",
         )
         deps, _ = provenance(project)
-        @test deps["Example"] ==
-              [Dict("uuid" => "a", "version" => "1"), Dict("uuid" => "b", "version" => "2")]
+        @test deps["Example"] == [
+            Dict("uuid" => "a", "version" => "1", "path" => nothing),
+            Dict("uuid" => "b", "version" => "2", "path" => nothing),
+        ]
     end
 end
 
@@ -1682,4 +1684,20 @@ end
     altered = deepcopy(deps)
     altered["JSON"][1]["version"] = "0.0.0"
     @test !ex._loaded_dependencies_match(altered)
+    missing = deepcopy(deps)
+    delete!(missing, "JSON")
+    @test !ex._loaded_dependencies_match(missing)
+    path_dep = deepcopy(deps)
+    path_dep["JSON"][1]["path"] = "../JSON"
+    @test !ex._loaded_dependencies_match(path_dep)
+end
+
+@testset "publication rejects changed split metadata" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["splits"]["train"]["indices"][2] = last(result.split.test)
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
+    end
 end

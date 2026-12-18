@@ -153,6 +153,7 @@ function _dependency_provenance(project = Base.active_project())
                 Dict(
                     "uuid" => get(entry, "uuid", nothing),
                     "version" => get(entry, "version", nothing),
+                    "path" => get(entry, "path", nothing),
                 ) for entry in entries
             ] for (name, entries) in get(parsed, "deps", parsed) if
             entries isa AbstractVector && !isempty(entries)
@@ -202,6 +203,16 @@ end
 
 function _loaded_dependencies_match(deps)
     deps === nothing && return false
+    project = TOML.parsefile(joinpath(dirname(dirname(@__DIR__)), "Project.toml"))
+    for (name, uuid) in project["deps"]
+        entries = get(deps, name, nothing)
+        entries === nothing && return false
+        any(entry -> entry["uuid"] == uuid, entries) || return false
+    end
+    for (name, entries) in deps
+        name == "DendriteTrader" && continue
+        any(entry -> get(entry, "path", nothing) !== nothing, entries) && return false
+    end
     for (id, mod) in Base.loaded_modules
         entries = get(deps, id.name, nothing)
         entries === nothing && continue
@@ -820,6 +831,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             ),
         ),
     )
+    manifest["hashes"]["splits_sha256"] = bytes2hex(sha256(_canon(manifest["splits"])))
     manifest["hashes"]["normalization_sha256"] =
         bytes2hex(sha256(_canon(manifest["normalization"])))
     manifest["hashes"]["horizons_sha256"] =
