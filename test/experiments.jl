@@ -1283,3 +1283,35 @@ end
         @test !haskey(compact["outcome_end_ts_ns"], "one")
     end
 end
+
+@testset "mixed phase-blocked batch retains executed reward" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        horizons = "[[outcomes.horizons]]\nname = \"one\"\nkind = \"events\"\nn = 1"
+        path = _exp_config(
+            dir;
+            splits,
+            outcomes = horizons,
+            policy = "name = \"external\"\nhorizon_events = 2",
+        )
+        write(path, replace(read(path, String), "cancel_ns = 5" => "cancel_ns = 120"))
+        decide =
+            ctx -> begin
+                if ctx.info_sequence == 13
+                    OrderIntent(Buy, 1, 100)
+                elseif ctx.info_sequence == 15
+                    [
+                        OrderIntent(Buy, 1, 104; time_in_force = :ioc),
+                        CancelIntent(only(ctx.open_orders).order_id),
+                    ]
+                else
+                    nothing
+                end
+            end
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(x -> x["sequence_id"] == 15, result.snn))
+        @test row["decision_target"] == "buy"
+        @test haskey(row["outcome"], "one")
+    end
+end

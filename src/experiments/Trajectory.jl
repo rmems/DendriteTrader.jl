@@ -609,7 +609,8 @@ function _snn_row(
     phase_end,
     normalization_available,
 )
-    evaluated = evaluated && observed_in_phase && isempty(call.phase_blocked)
+    evaluated =
+        evaluated && observed_in_phase && (isempty(call.phase_blocked) || !isempty(call.intents))
     target = evaluated ? _snn_decision_target(call) : nothing
     accepted = isempty(call.intents) || any(r -> r.accepted, records)
     submits = any(i -> i isa OrderIntent, call.intents)
