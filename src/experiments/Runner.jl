@@ -461,6 +461,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             ctx.decision_ts_ns < phase_deadlines[ctx.info_sequence] ?
             _normalize_intents(decide_fn(policy_context, forecast)) :
             Union{OrderIntent, CancelIntent}[]
+        # A decision made before the boundary must also reach the venue before it.
+        filter!(intents) do intent
+            delay =
+                intent isa OrderIntent ? config.latency.order_entry_ns : config.latency.cancel_ns
+            Int128(ctx.decision_ts_ns) + delay < phase_deadlines[ctx.info_sequence]
+        end
         push!(
             calls,
             TrajectoryCall(

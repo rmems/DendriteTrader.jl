@@ -1024,3 +1024,26 @@ end
         @test row["decision"]["evaluated"] == false
     end
 end
+
+@testset "validation intents cannot activate in a later phase" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        text = replace(read(path, String), "order_entry_ns = 5" => "order_entry_ns = 120")
+        write(
+            path,
+            replace(
+                text,
+                "[fees]" => "[feed]\nmodel = \"fixed_exchange_delay\"\ndelay_ns = 35\n[fees]",
+            ),
+        )
+        decide =
+            ctx ->
+                ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
+                nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test isempty(result.simulation.orders)
+        @test isempty(result.simulation.fills)
+    end
+end
