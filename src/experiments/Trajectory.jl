@@ -216,6 +216,8 @@ struct _OutcomeView
     realized_by_fill::Dict{String, Int64}
     inventory_by_fill::Dict{String, Int64}
     fills_by_step::Dict{Int64, Vector{Fill}}
+    audit_by_fill::Dict{String, Any}
+    scale::ParityScale
 end
 
 function _combine_windows(left, right)
@@ -234,6 +236,8 @@ function _outcome_view(
     orders,
     realized_by_fill,
     inventory_by_fill = Dict{String, Int64}(),
+    audit_by_fill = Dict{String, Any}(),
+    scale = ParityScale(),
 )
     venue_indices = Int[]
     venue_step = Dict{Int64, Int64}()
@@ -327,6 +331,8 @@ function _outcome_view(
         realized_by_fill,
         inventory_by_fill,
         fills_by_step,
+        audit_by_fill,
+        scale,
     )
 end
 
@@ -404,6 +410,7 @@ function _horizon_outcome(
     session_end_step::Union{Nothing, Int} = nothing,
 )
     ledger = view.ledger
+    closing_fill = nothing
     resolved = if spec.kind == :session_end && session_end_step !== nothing
         session_end_step
     elseif spec.kind == :close && (
@@ -423,11 +430,21 @@ function _horizon_outcome(
             )
             same_step = view.fills_by_step[first_step]
             anchor_index = findfirst(f -> f.fill_id == first_fill.fill_id, same_step)
-            closes_same_step = any(same_step[(anchor_index + 1):end]) do fill
-                inventory = get(view.inventory_by_fill, fill.fill_id, first_inventory)
-                sign(inventory) != sign(first_inventory)
+            if iszero(first_inventory)
+                closing_fill = first_fill
+                first_step
+            else
+                close_index = findfirst(same_step[(anchor_index + 1):end]) do fill
+                    inventory = get(view.inventory_by_fill, fill.fill_id, first_inventory)
+                    sign(inventory) != sign(first_inventory)
+                end
+                if close_index !== nothing
+                    closing_fill = same_step[anchor_index + close_index]
+                    first_step
+                else
+                    view.close_after[first_step]
+                end
             end
-            iszero(first_inventory) || closes_same_step ? first_step : view.close_after[first_step]
         end
     else
         _horizon_end_step(view, spec, decision_step)
@@ -436,15 +453,50 @@ function _horizon_outcome(
     end_index = something(resolved, length(ledger))
     start = ledger[decision_step]
     finish = ledger[end_index]
+    # A venue step may contain more fills after the closing execution. Value the
+    # closing audit state and cut off fills at that execution rather than at the step.
+    closing_index =
+        closing_fill === nothing ? nothing :
+        findfirst(f -> f.fill_id == closing_fill.fill_id, view.fills_by_step[end_index])
+    partial_step =
+        closing_index !== nothing && closing_index < length(view.fills_by_step[end_index])
+    closing_audit = partial_step ? get(view.audit_by_fill, closing_fill.fill_id, nothing) : nothing
+    finish_equity = if partial_step && closing_audit === nothing
+        nothing
+    elseif partial_step && closing_audit.inventory_after == 0
+        closing_audit.cash_after
+    elseif partial_step && finish.mark_price_ticks === nothing
+        nothing
+    elseif partial_step
+        _checked_i64(
+            Int128(closing_audit.cash_after) + Int128(
+                Simulation._signed_mark_value(
+                    view.scale,
+                    finish.mark_price_ticks,
+                    closing_audit.inventory_after,
+                ),
+            ),
+            "close equity",
+        )
+    else
+        finish.equity_subunits
+    end
     pnl =
-        start.equity_subunits === nothing || finish.equity_subunits === nothing ? nothing :
-        _checked_i64(Int128(finish.equity_subunits) - Int128(start.equity_subunits), "horizon pnl")
+        start.equity_subunits === nothing || finish_equity === nothing ? nothing :
+        _checked_i64(Int128(finish_equity) - Int128(start.equity_subunits), "horizon pnl")
     return_ppm =
         pnl === nothing || start.equity_subunits == 0 ? nothing :
         Float64(Int128(pnl) * Int128(1_000_000)) / Float64(start.equity_subunits)
     # Only this decision's fills applied at ledger steps inside the outcome window;
     # a same-nanosecond activation fill in a later step must not be counted.
-    window_fills = [f for (f, step) in _decision_fills(view, decision_id) if step <= end_index]
+    allowed_end_fills =
+        partial_step ? Set(f.fill_id for f in view.fills_by_step[end_index][1:closing_index]) :
+        nothing
+    window_fills = [
+        f for (f, step) in _decision_fills(view, decision_id) if step < end_index || (
+            step == end_index && (allowed_end_fills === nothing || f.fill_id in allowed_end_fills)
+        )
+    ]
     realized = _checked_i64(
         sum(
             (Int128(get(view.realized_by_fill, f.fill_id, Int64(0))) for f in window_fills);
@@ -463,7 +515,18 @@ function _horizon_outcome(
         ),
         "decision net lots",
     )
-    min_equity, max_equity, max_dd, equity_count = _window_extremes(view, decision_step, end_index)
+    min_equity, max_equity, max_dd, equity_count =
+        _window_extremes(view, decision_step, partial_step ? end_index - 1 : end_index)
+    if partial_step && finish_equity !== nothing
+        if equity_count == 0
+            min_equity, max_equity, max_dd, equity_count = finish_equity, finish_equity, Int64(0), 1
+        else
+            max_dd =
+                max(max_dd, _checked_i64(Int128(max_equity) - finish_equity, "window drawdown"))
+            min_equity, max_equity, equity_count =
+                min(min_equity, finish_equity), max(max_equity, finish_equity), equity_count + 1
+        end
+    end
     mae =
         start.equity_subunits === nothing || equity_count <= 1 ? nothing :
         _checked_i64(Int128(min_equity) - Int128(start.equity_subunits), "adverse excursion")

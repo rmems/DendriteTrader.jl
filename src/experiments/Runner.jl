@@ -615,6 +615,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         result.orders,
         realized_by_fill,
         inventory_by_fill,
+        Dict{String, Any}(row.fill_id => row for row in result.audit if row.fill_id !== nothing),
+        config.scale,
     )
     placeholder_run_id = "run-pending"
     trajectories = Dict{String, Any}[]

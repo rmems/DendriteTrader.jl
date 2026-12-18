@@ -653,6 +653,33 @@ end
     )
     @test ex._horizon_outcome(vflat, close_spec, 1, Int64(1))["end_step"] == 3
     @test ex._horizon_outcome(vflat, close_spec, 1, Int64(2))["end_step"] == 3
+    first_close =
+        Fill("first-close", 7, 1, Buy, 100, 1, :maker, 2, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+    later_open =
+        Fill("later-open", 8, 1, Buy, 100, 1, :maker, 2, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
+    endpoint_ledger = [
+        lp(1, -1; equity = 100),
+        lp(2, -1; equity = 100),
+        lp(3, 1; equity = 96),
+        lp(4, 1; equity = 96),
+    ]
+    audit = Dict{String, Any}(
+        first_close.fill_id => (cash_after = Int64(98), inventory_after = Int64(0)),
+        later_open.fill_id => (cash_after = Int64(-4), inventory_after = Int64(1)),
+    )
+    vendpoint = ex._outcome_view(
+        endpoint_ledger,
+        [first_close, later_open],
+        [order],
+        Dict{String, Int64}(),
+        Dict(first_close.fill_id => Int64(0), later_open.fill_id => Int64(1)),
+        audit,
+    )
+    endpoint = ex._horizon_outcome(vendpoint, close_spec, 1, Int64(1))
+    @test endpoint["paper_pnl_subunits"] == -2
+    @test endpoint["decision_fills"] == 1
+    @test endpoint["decision_fees_subunits"] == 2
+    @test endpoint["decision_net_lots"] == 1
     closed = [pending; lp(5, 0; equity = 100)]
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
