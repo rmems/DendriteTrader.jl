@@ -1224,6 +1224,11 @@ end
         @test isempty(result.simulation.orders)
         row = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
         @test row["decision"]["evaluated"] == false
+        compact = only(filter(row -> row["sequence_id"] == 16, result.snn))
+        @test all(
+            isnothing(compact[key]) for
+            key in ("features", "raw_features", "offline_train_normalized_features")
+        )
     end
 end
 

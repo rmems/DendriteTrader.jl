@@ -735,9 +735,10 @@ function _snn_row(
     target = evaluated ? _snn_decision_target(call) : nothing
     accepted = isempty(call.intents) || any(r -> r.accepted, records)
     submits = any(i -> i isa OrderIntent, call.intents)
-    raw_features = call.features === nothing ? nothing : _feature_vector(call.features)
+    raw_features =
+        !observed_in_phase || call.features === nothing ? nothing : _feature_vector(call.features)
     offline_features = nothing
-    if call.features !== nothing && normalizer.fitted
+    if observed_in_phase && call.features !== nothing && normalizer.fitted
         frame = FeatureFrame(FeatureRow[call.features])
         transform!(normalizer, frame)
         offline_features = _feature_vector(only(frame))
