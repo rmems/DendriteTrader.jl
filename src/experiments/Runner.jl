@@ -747,6 +747,16 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         end
     end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
+    manifest["hashes"]["environment_sha256"] = bytes2hex(
+        sha256(
+            _canon(
+                Dict(
+                    "julia_version" => manifest["code"]["julia_version"],
+                    "dependencies" => manifest["code"]["dependencies"],
+                ),
+            ),
+        ),
+    )
     manifest["hashes"]["normalization_sha256"] =
         bytes2hex(sha256(_canon(manifest["normalization"])))
     manifest["hashes"]["horizons_sha256"] =
@@ -805,10 +815,17 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         bytes2hex(sha256(_canon(result.manifest["effective_outcome_horizons"]))) ==
         result.manifest["hashes"]["horizons_sha256"] ||
             throw(ArgumentError("experiment horizons changed since the run"))
+        environment = Dict(
+            "julia_version" => result.manifest["code"]["julia_version"],
+            "dependencies" => result.manifest["code"]["dependencies"],
+        )
+        bytes2hex(sha256(_canon(environment))) == result.manifest["hashes"]["environment_sha256"] ||
+            throw(ArgumentError("experiment environment changed since the run"))
         config = result.config
         return _canon(
             Dict(
                 "dataset" => result.dataset_sha256,
+                "environment" => environment,
                 "simulation" => result.simulation.assumptions,
                 "initial_cash_subunits" => result.simulation.initial_cash_subunits,
                 "seed" => string(config.seed),

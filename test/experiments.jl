@@ -1546,3 +1546,11 @@ end
         @test isempty(readdir(out))
     end
 end
+
+@testset "comparison verifies execution environment" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["code"]["julia_version"] = "0.0.0"
+        @test_throws ArgumentError compare_experiments([result])
+    end
+end
