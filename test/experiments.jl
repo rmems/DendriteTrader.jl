@@ -444,9 +444,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "2f381ae74e81f09318e8e68e5611a549245f5160f470d9f53542952a070edc5d"
+              "107e5859498cd93f9bcb01c555cf4dec0f65b582181b1a8ff7ea5e80d67ba616"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "4a09fb1d4248f1959f20b78f51d2f266d2c754b92c7fc34635ab078e20eb7df8"
+              "bd80da20754cf34caff914bf519c1a74ed04ad42ec6cb41469936b3ef02e8341"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -842,6 +842,7 @@ end
             signal = ctx -> Dict("marker" => 1, "producer" => "test", "checkpoint" => "v1"),
         )
         run2 = run_experiment(config; decide, signal = ctx -> Dict("marker" => 2))
+        @test run1.core_hash != run2.core_hash
         @test length(run1.calls) == 22
         @test run1.phase[(end - 1):end] == [:unused, :unused]
         @test isempty(run1.simulation.fills)
@@ -1232,6 +1233,7 @@ end
         @test isempty(result.simulation.fills)
         audit = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
         @test only(audit["decision"]["phase_blocked_intents"])["side"] == "buy"
+        @test isempty(audit["outcome"]["horizons"])
         compact = only(filter(row -> row["sequence_id"] == 16, result.snn))
         @test compact["decision_target"] === nothing
         @test isempty(compact["outcome"])

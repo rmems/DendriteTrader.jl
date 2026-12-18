@@ -781,16 +781,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                     "outcome_horizons" => _effective_horizons(config.horizons),
                     "dataset_sha256" => dataset_sha,
                     "simulation_result_hash" => result.result_hash,
-                    "signals" => [call.signal for call in calls],
                     "trajectory_unstamped_sha256" => _jsonl_digest(trajectories),
                     "compact_unstamped_sha256" => _jsonl_digest(snn),
                     "predictions_unstamped_sha256" => _jsonl_digest(predictions),
-                    "phase_blocked" => [
-                        Dict(
-                            "decision_id" => call.decision_id,
-                            "intents" => _blocked_intents(call),
-                        ) for call in calls if !isempty(call.phase_blocked)
-                    ],
                 ),
             ),
         ),

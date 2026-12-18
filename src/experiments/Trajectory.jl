@@ -603,6 +603,7 @@ function _outcome_dict(call, records, view::_OutcomeView, horizons, decision_ste
         end
     if status == "rejected" ||
        status == "rejected_at_activation" ||
+       (!isempty(call.phase_blocked) && isempty(call.intents)) ||
        (all_submissions_rejected && isempty(decision_fills))
         # A rejected decision never traded; attaching equity deltas would fabricate PnL.
         return Dict{String, Any}("status" => status, "horizons" => Dict{String, Any}())
