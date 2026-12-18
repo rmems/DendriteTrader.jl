@@ -1690,11 +1690,21 @@ end
                 sha256(DendriteTrader.Experiments._canon(Dict(key => c[key] for key in keys))),
             )
         end
+        reseal(run) = ExperimentResult(
+            (
+                name == :hashes_hash ?
+                bytes2hex(sha256(DendriteTrader.Experiments._canon(run.manifest["hashes"]))) :
+                getfield(run, name) for name in fieldnames(ExperimentResult)
+            )...,
+        )
+        first_run = reseal(first_run)
+        second_run = reseal(second_run)
         @test length(compare_experiments([first_run, second_run])) == 2
         code["dependencies"]["JSON"][1]["git_tree_sha1"] = "different-tree"
         second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
             sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
         )
+        second_run = reseal(second_run)
         @test_throws ArgumentError compare_experiments([first_run, second_run])
     end
 end
@@ -1835,5 +1845,17 @@ end
             @test_throws ArgumentError write_artifacts(result, out)
             @test isempty(readdir(out))
         end
+    end
+end
+
+@testset "publication rejects changed checksum and payload" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.snn[1]["decision_target"] = "buy"
+        result.manifest["hashes"]["snn_trajectory_sha256"] =
+            bytes2hex(sha256(DendriteTrader.Experiments._jsonl(result.snn)))
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
     end
 end

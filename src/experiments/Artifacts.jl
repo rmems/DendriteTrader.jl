@@ -193,6 +193,8 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
 end
 
 function _publish_artifacts(result, output)
+    bytes2hex(sha256(_canon(result.manifest["hashes"]))) == result.hashes_hash ||
+        throw(ArgumentError("experiment checksums changed since the run; refusing to publish"))
     _metadata_hash(result.manifest) == result.metadata_hash ||
         throw(ArgumentError("experiment metadata changed since the run; refusing to publish"))
     hashes = result.manifest["hashes"]

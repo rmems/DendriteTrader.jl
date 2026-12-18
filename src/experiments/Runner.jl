@@ -88,6 +88,7 @@ struct ExperimentResult
     dataset_resolved_path::String
     dataset_identity::Tuple{UInt64, UInt64}
     metadata_hash::String
+    hashes_hash::String
 end
 
 _canon(x) = Simulation.canonical_json(x)
@@ -888,6 +889,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         dataset_resolved_path,
         dataset_identity,
         _metadata_hash(manifest),
+        bytes2hex(sha256(_canon(manifest["hashes"]))),
     )
 end
 
@@ -926,6 +928,8 @@ scores are represented by `nothing`.
 function compare_experiments(results::AbstractVector{ExperimentResult})
     isempty(results) && throw(ArgumentError("at least one experiment is required"))
     function comparison_contract(result)
+        bytes2hex(sha256(_canon(result.manifest["hashes"]))) == result.hashes_hash ||
+            throw(ArgumentError("experiment checksums changed since the run"))
         _metadata_hash(result.manifest) == result.metadata_hash ||
             throw(ArgumentError("experiment metadata changed since the run"))
         bytes2hex(sha256(_canon(result.metrics) * "\n")) ==
