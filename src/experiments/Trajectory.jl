@@ -411,6 +411,7 @@ function _horizon_outcome(
 )
     ledger = view.ledger
     closing_fill = nothing
+    anchor_inventory = ledger[decision_step].inventory_lots
     resolved = if spec.kind == :session_end && session_end_step !== nothing
         session_end_step
     elseif spec.kind == :close && (
@@ -428,6 +429,7 @@ function _horizon_outcome(
                 first_fill.fill_id,
                 ledger[first_step].inventory_lots,
             )
+            anchor_inventory = first_inventory
             same_step = view.fills_by_step[first_step]
             anchor_index = findfirst(f -> f.fill_id == first_fill.fill_id, same_step)
             if iszero(first_inventory)
@@ -453,6 +455,15 @@ function _horizon_outcome(
     end_index = something(resolved, length(ledger))
     start = ledger[decision_step]
     finish = ledger[end_index]
+    if spec.kind == :close && !fallback && closing_fill === nothing && !iszero(anchor_inventory)
+        for fill in get(view.fills_by_step, Int64(end_index), Fill[])
+            inventory = get(view.inventory_by_fill, fill.fill_id, anchor_inventory)
+            if sign(inventory) != sign(anchor_inventory)
+                closing_fill = fill
+                break
+            end
+        end
+    end
     # A venue step may contain more fills after the closing execution. Value the
     # closing audit state and cut off fills at that execution rather than at the step.
     closing_index =

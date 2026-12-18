@@ -680,6 +680,23 @@ end
     @test endpoint["decision_fills"] == 1
     @test endpoint["decision_fees_subunits"] == 2
     @test endpoint["decision_net_lots"] == 1
+    later_ledger = [
+        lp(1, -1; equity = 100),
+        lp(2, -1; equity = 100),
+        lp(3, 1; equity = 96),
+        lp(4, 1; equity = 96),
+    ]
+    vlater = ex._outcome_view(
+        later_ledger,
+        [first_close, later_open],
+        PaperOrder[],
+        Dict{String, Int64}(),
+        Dict(first_close.fill_id => Int64(0), later_open.fill_id => Int64(1)),
+        audit,
+    )
+    later = ex._horizon_outcome(vlater, close_spec, 1, Int64(99))
+    @test later["paper_pnl_subunits"] == -2
+    @test later["end_step"] == 3
     closed = [pending; lp(5, 0; equity = 100)]
     v2 = ex._outcome_view(closed, [entry_fill], [order], Dict{String, Int64}())
     @test ex._horizon_outcome(v2, close_spec, 1, Int64(1))["end_step"] == 5
