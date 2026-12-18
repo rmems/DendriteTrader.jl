@@ -716,6 +716,13 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
+    if config.feed isa ReceiveTimestampFeed &&
+       all(event -> event.receive_ts_ns == event.exchange_ts_ns, execution_session.events)
+        for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
+            push!(diagnostic["zero_latency_components"], "recorded_feed_delay_ns")
+            diagnostic["diagnostic_zero_latency"] = true
+        end
+    end
     manifest["timing"] = Dict("elapsed_ns" => time_ns() - started_ns)
     manifest["hashes"]["snn_trajectory_sha256"] = bytes2hex(sha256(_jsonl(snn)))
     manifest["hashes"]["predictions_sha256"] = bytes2hex(sha256(_jsonl(predictions)))

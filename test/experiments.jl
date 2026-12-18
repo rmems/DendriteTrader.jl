@@ -1406,3 +1406,21 @@ end
         @test compare_experiments([result])[1]["diagnostics"]["diagnostic_zero_latency"] === true
     end
 end
+
+@testset "zero-delay recorded feed is diagnostic" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        events = _exp_events()
+        lines = [
+            replace(
+                _exp_event_json(e),
+                "\"receive_ts_ns\":$(e.receive_ts_ns)" => "\"receive_ts_ns\":$(e.exchange_ts_ns)",
+            ) for e in events
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        result = run_experiment(load_experiment_config(path))
+        @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
+        @test "recorded_feed_delay_ns" in result.manifest["diagnostics"]["zero_latency_components"]
+        @test compare_experiments([result])[1]["diagnostics"]["diagnostic_zero_latency"] === true
+    end
+end
