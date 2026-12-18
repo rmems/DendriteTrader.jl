@@ -1694,7 +1694,9 @@ end
             (
                 name == :hashes_hash ?
                 bytes2hex(sha256(DendriteTrader.Experiments._canon(run.manifest["hashes"]))) :
-                getfield(run, name) for name in fieldnames(ExperimentResult)
+                name == :metadata_hash ?
+                DendriteTrader.Experiments._metadata_hash(run.manifest) : getfield(run, name)
+                for name in fieldnames(ExperimentResult)
             )...,
         )
         first_run = reseal(first_run)
@@ -1874,5 +1876,22 @@ end
         @test !haskey(row["outcome"], "close")
         audit = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
         @test audit["outcome"]["horizons"]["close"]["end_reason"] == "session_end_fallback"
+    end
+end
+
+@testset "publication rejects changed timing and code metadata" begin
+    mktempdir() do dir
+        for section in ("timing", "code")
+            result = run_experiment(load_experiment_config(_exp_config(dir)))
+            if section == "timing"
+                result.manifest["timing"]["elapsed_ns"] = 1
+            else
+                result.manifest["code"]["git_dirty"] =
+                    !(result.manifest["code"]["git_dirty"] === true)
+            end
+            out = joinpath(dir, section)
+            @test_throws ArgumentError write_artifacts(result, out)
+            @test isempty(readdir(out))
+        end
     end
 end

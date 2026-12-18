@@ -898,13 +898,11 @@ _metadata_hash(manifest) = bytes2hex(
         _canon(
             Dict(
                 key => value for (key, value) in manifest if key ∉ (
-                    "code",
                     "hashes",
                     "effective_outcome_horizons",
                     "normalization",
                     "assumptions",
                     "artifacts",
-                    "timing",
                 )
             ),
         ),
