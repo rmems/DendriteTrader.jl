@@ -1367,11 +1367,9 @@ end
         result = run_experiment(load_experiment_config(path); decide)
         @test max_depth[] > 1
         @test all(s -> length(s.bids) <= 1 && length(s.asks) <= 1, result.snapshots)
-        @test any(c -> length(c.snapshot.bids) > 1 || length(c.snapshot.asks) > 1, result.calls)
-        call = first(filter(c -> length(c.snapshot.bids) > 1, result.calls))
-        market =
-            only(filter(row -> row["info_sequence"] == call.info_sequence, result.trajectories))["market"]
-        @test market["bids"] == [[price, size] for (price, size) in call.snapshot.bids]
+        @test all(c -> length(c.snapshot.bids) <= 1 && length(c.snapshot.asks) <= 1, result.calls)
+        reconstructed = replay!(OrderBookState(:SIM, "XYZ"), result.session)
+        @test maximum(length(s.bids) for s in reconstructed) > 1
         @test only(filter(row -> row["info_sequence"] == 19, result.trajectories))["market"]["best_bid_ticks"] !==
               nothing
     end

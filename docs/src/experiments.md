@@ -361,6 +361,6 @@ label test rows with `prior_phase_exposure`, and metrics report the continuous e
 In `all` mode validation and embargo rows can also inherit exposure from earlier orders.
 Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.
 
-Experiment results retain top-of-book snapshots; external callbacks receive the full observed book during each decision. The audit records the market event needed to reconstruct depth.
+Experiment results retain top-of-book prices and sizes; external callbacks receive the full observed book during each decision. Reconstruct deeper levels by replaying the original input identified by the manifest's dataset hash and matching the audit event sequence. The audit alone is not a full-depth book history.
 
 A `close` horizon ends when the anchored position becomes flat or reverses sign; a reversal closes the old position and opens a new one.
