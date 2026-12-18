@@ -2449,6 +2449,35 @@ end
     end
 end
 
+@testset "phase-blocked replacement cannot inherit later PnL" begin
+    mktempdir() do dir
+        splits =
+            replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"validation_test\"")
+        path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+        write(path, replace(read(path, String), "order_entry_ns = 5" => "order_entry_ns = 20"))
+        events = _exp_events()
+        events[17] = _exp_tp(17, 1770, Sell, 102, 4)
+        write(joinpath(dir, "session.jsonl"), join(_exp_event_json.(events), "\n") * "\n")
+        decide =
+            ctx -> if ctx.info_sequence == 13
+                OrderIntent(Buy, 1, 99)
+            elseif ctx.info_sequence == 16
+                [CancelIntent(only(ctx.open_orders).order_id), OrderIntent(Buy, 101, 102)]
+            elseif ctx.info_sequence == 19
+                OrderIntent(Buy, 1, 102; time_in_force = :ioc)
+            else
+                nothing
+            end
+        result = run_experiment(load_experiment_config(path); decide)
+        row = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
+        @test only(row["decision"]["intents"])["accepted"] === true
+        @test only(row["decision"]["phase_blocked_intents"])["submission_reason"] ==
+              "order_size_limit"
+        @test isempty(row["outcome"]["horizons"])
+        @test length(result.simulation.fills) == 1
+    end
+end
+
 @testset "unfilled submissions have no trade outcomes" begin
     mktempdir() do dir
         path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
