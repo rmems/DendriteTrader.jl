@@ -375,6 +375,7 @@ end
         @test 0 <= evaluation["multiclass_brier"] <= 2
         @test manifest["schema"] == "dendritetrader.experiment_manifest.v1"
         @test manifest["paper_only"] === true
+        @test manifest["initial_cash_subunits"] == result.simulation.initial_cash_subunits
         @test manifest["run_id"] == result.run_id
         @test manifest["code"]["julia_version"] == string(VERSION)
         @test manifest["dataset"]["sha256"] == result.dataset_sha256
@@ -752,6 +753,8 @@ end
         @test !any(h -> h["name"] == "later", first_run.manifest["effective_outcome_horizons"])
         @test any(h -> h["name"] == "later", second_run.manifest["effective_outcome_horizons"])
         @test length(first_run.config.horizons) + 1 == length(second_run.config.horizons)
+        push!(config.horizons, OutcomeHorizonSpec("later", :events; n = 1))
+        @test_throws ArgumentError run_experiment(config)
     end
 end
 
@@ -809,5 +812,12 @@ end
         truncated = run_experiment(load_experiment_config(path))
         unstamp(rows) = [Dict(k => v for (k, v) in row if k != "run_id") for row in rows]
         @test unstamp(full.snn) == unstamp(adjacent.snn) == unstamp(truncated.snn)
+    end
+end
+
+@testset "forecast full exits respect risk limits" begin
+    mktempdir() do dir
+        config = load_experiment_config(_exp_config(dir; risk = "max_order_lots = 2"))
+        @test_throws ArgumentError run_experiment(config)
     end
 end

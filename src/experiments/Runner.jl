@@ -253,6 +253,20 @@ policies do not accept `decide`/`signal`.
 """
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
     config = deepcopy(config)
+    names = [h.name for h in config.horizons]
+    isempty(names) && throw(ArgumentError("outcome horizons must not be empty"))
+    any(isempty, names) && throw(ArgumentError("outcome horizon names must not be empty"))
+    length(unique(names)) == length(names) ||
+        throw(ArgumentError("outcome horizon names must be unique"))
+    if config.policy == :forecast &&
+       config.order_lots <= config.limits.max_order_lots &&
+       config.policy_max_inventory_lots > config.limits.max_order_lots
+        throw(
+            ArgumentError(
+                "forecast full exits require max_order_lots at least policy max_inventory_lots",
+            ),
+        )
+    end
     raw, dataset_resolved_path, dataset_identity = _read_experiment_input(config.session_path)
     dataset_sha = bytes2hex(sha256(raw))
     if config.session_sha256 !== nothing && config.session_sha256 != dataset_sha
@@ -360,7 +374,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             elseif p_down >= config.threshold && inventory > 0
                 return OrderIntent(
                     Sell,
-                    min(inventory, config.limits.max_order_lots),
+                    inventory,
                     first(first(ctx.snapshot.bids));
                     time_in_force = :ioc,
                     tag = "forecast_down",
@@ -806,6 +820,7 @@ function _experiment_manifest(
         "code" => _code_provenance(),
         "config" => config.source,
         "config_path" => config.source_path,
+        "initial_cash_subunits" => result.initial_cash_subunits,
         "dataset" => Dict{String, Any}(
             "path" => config.session_path,
             "sha256" => dataset_sha,
