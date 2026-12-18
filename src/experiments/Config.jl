@@ -74,6 +74,7 @@ struct ExperimentConfig
     evaluate_on::Symbol
     horizons::Vector{OutcomeHorizonSpec}
     source::Dict{String, Any}
+    source_hash::String
     source_path::String
     source_resolved_path::String
     source_identity::Tuple{UInt64, UInt64}
@@ -482,6 +483,7 @@ function load_experiment_config(path::AbstractString)
         Symbol(eval_str),
         outcome_specs,
         config,
+        bytes2hex(sha256(_canon(config))),
         String(path),
         source_resolved_path,
         source_identity,

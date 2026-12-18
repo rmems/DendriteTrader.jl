@@ -597,6 +597,12 @@ end
     @test ex._horizon_end_step(outcome_view(ledger), far_wall, 1) === nothing
     @test ex._horizon_end_step(outcome_view(ledger), short_wall, 1) == 3
 
+    wide_equity = outcome_view([
+        lp(i, 0; equity = e) for
+        (i, e) in enumerate(Int64[1000, -7000000000000000000, 3500000000000000000])
+    ])
+    @test ex._window_extremes(wide_equity, 1, 3)[3] == 7000000000000001000
+    @test wide_equity.suffix_window_drawdown[1] == 7000000000000001000
     equity = outcome_view([lp(i, 0; equity = e) for (i, e) in enumerate([250, 120, 100, 140, 90])])
     @test ex._window_extremes(equity, 2, 4) == (100, 140, 20, 3)
     @test ex._window_extremes(equity, 2, 5) == (90, 140, 50, 4)
@@ -1640,5 +1646,29 @@ end
         second_run.manifest["hashes"]["environment_sha256"] =
             bytes2hex(sha256(DendriteTrader.Experiments._canon(environment)))
         @test length(compare_experiments([first_run, second_run])) == 2
+    end
+end
+
+@testset "config source changes are rejected" begin
+    mktempdir() do dir
+        config = load_experiment_config(_exp_config(dir))
+        config.source["splits"]["evaluate_on"] = "validation_test"
+        @test_throws ArgumentError run_experiment(config)
+    end
+end
+@testset "instantaneous held-out feed is diagnostic" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        events = _exp_events()
+        lines = [
+            i >= 19 ?
+            replace(
+                _exp_event_json(e),
+                "\"receive_ts_ns\":$(e.receive_ts_ns)" => "\"receive_ts_ns\":$(e.exchange_ts_ns)",
+            ) : _exp_event_json(e) for (i, e) in enumerate(events)
+        ]
+        write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
+        result = run_experiment(load_experiment_config(path))
+        @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
     end
 end

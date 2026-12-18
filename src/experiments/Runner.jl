@@ -332,6 +332,8 @@ policies do not accept `decide`/`signal`.
 function run_experiment(config::ExperimentConfig; decide = nothing, signal = nothing)
     started_ns = time_ns()
     config = deepcopy(config)
+    bytes2hex(sha256(_canon(config.source))) == config.source_hash ||
+        throw(ArgumentError("configuration source changed after validation"))
     names = [h.name for h in config.horizons]
     isempty(names) && throw(ArgumentError("outcome horizons must not be empty"))
     any(isempty, names) && throw(ArgumentError("outcome horizon names must not be empty"))
@@ -760,8 +762,13 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         run_id,
         calls,
     )
-    if config.feed isa ReceiveTimestampFeed &&
-       all(event -> event.receive_ts_ns == event.exchange_ts_ns, execution_session.events)
+    evaluated_ranges =
+        config.evaluate_on == :test ? (split.test,) :
+        config.evaluate_on == :validation_test ? (split.validation, split.test) :
+        (split.train, split.validation, split.test)
+    if config.feed isa ReceiveTimestampFeed && any(evaluated_ranges) do range
+        all(i -> events[i].receive_ts_ns == events[i].exchange_ts_ns, range)
+    end
         for diagnostic in (metrics["diagnostics"], manifest["diagnostics"])
             push!(diagnostic["zero_latency_components"], "recorded_feed_delay_ns")
             diagnostic["diagnostic_zero_latency"] = true

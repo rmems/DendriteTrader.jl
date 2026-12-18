@@ -293,7 +293,10 @@ function _outcome_view(
         # Pairs introduced at this index give drawdown e_index - min_{j>index} e_j;
         # combined with the suffix below it this is the max drawdown inside [index, n].
         if equity !== nothing && min_after != typemax(Int64)
-            window_dd = max(window_dd, equity - min_after)
+            window_dd = _checked_i64(
+                max(Int128(window_dd), Int128(equity) - Int128(min_after)),
+                "window drawdown",
+            )
         end
         suffix_dd[index] = window_dd
         if equity !== nothing
