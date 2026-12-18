@@ -803,6 +803,9 @@ end
         @test !any(h -> h["name"] == "later", first_run.manifest["effective_outcome_horizons"])
         @test any(h -> h["name"] == "later", second_run.manifest["effective_outcome_horizons"])
         @test length(first_run.config.horizons) + 1 == length(second_run.config.horizons)
+        @test_throws ArgumentError compare_experiments([first_run, second_run])
+        push!(first_run.config.horizons, OutcomeHorizonSpec("later", :events; n = 4))
+        @test_throws ArgumentError compare_experiments([first_run, second_run])
         push!(config.horizons, OutcomeHorizonSpec("later", :events; n = 1))
         @test_throws ArgumentError run_experiment(config)
     end

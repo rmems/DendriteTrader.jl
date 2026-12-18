@@ -654,7 +654,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
                     [config.train_size, config.validation_size, config.test_size, config.embargo],
                 "horizon_events" => config.horizon_events,
                 "label_threshold_ticks" => config.label_threshold_ticks,
-                "outcomes" => _effective_horizons(config.horizons),
+                "outcomes" => result.manifest["effective_outcome_horizons"],
             ),
         )
     end
