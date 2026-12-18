@@ -1859,3 +1859,20 @@ end
         @test isempty(readdir(out))
     end
 end
+
+@testset "flat hold does not inherit a later close" begin
+    mktempdir() do dir
+        path = _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2")
+        decide =
+            ctx ->
+                ctx.info_sequence == 20 ? OrderIntent(Buy, 1, 10000; time_in_force = :ioc) :
+                ctx.info_sequence == 21 ? OrderIntent(Sell, 1, 1; time_in_force = :ioc) : nothing
+        result = run_experiment(load_experiment_config(path); decide)
+        @test length(result.simulation.fills) == 2
+        row = only(filter(row -> row["sequence_id"] == 19, result.snn))
+        @test row["decision_target"] == "hold"
+        @test !haskey(row["outcome"], "close")
+        audit = only(filter(row -> row["info_sequence"] == 19, result.trajectories))
+        @test audit["outcome"]["horizons"]["close"]["end_reason"] == "session_end_fallback"
+    end
+end
