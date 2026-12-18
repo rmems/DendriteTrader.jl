@@ -730,6 +730,18 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     inventory_by_fill = Dict{String, Int64}(
         row.fill_id => row.inventory_after for row in result.audit if row.fill_id !== nothing
     )
+    snapshot_by_sequence = Dict(s.sequence => s for s in snapshots)
+    marks_twice = Union{Nothing, Int128}[]
+    last_mid = nothing
+    for point in result.ledger
+        if point.kind == :venue_event
+            snap = snapshot_by_sequence[point.ref]
+            if !isempty(snap.bids) && !isempty(snap.asks)
+                last_mid = Int128(first(first(snap.bids))) + Int128(first(first(snap.asks)))
+            end
+        end
+        push!(marks_twice, last_mid)
+    end
     view = _outcome_view(
         result.ledger,
         result.fills,
@@ -738,6 +750,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         inventory_by_fill,
         Dict{String, Any}(row.fill_id => row for row in result.audit if row.fill_id !== nothing),
         config.scale,
+        marks_twice,
     )
     placeholder_run_id = "run-pending"
     trajectories = Dict{String, Any}[]

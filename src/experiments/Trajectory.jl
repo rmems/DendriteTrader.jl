@@ -219,6 +219,7 @@ struct _OutcomeView
     fill_positions::Dict{String, Int}
     sign_positions::Dict{Tuple{Int64, Int64}, Vector{Int}}
     fill_prefix_windows::Dict{Int64, Vector{NTuple{4, Int64}}}
+    marks_twice::Vector{Union{Nothing, Int128}}
     audit_by_fill::Dict{String, Any}
     scale::ParityScale
 end
@@ -241,6 +242,9 @@ function _outcome_view(
     inventory_by_fill = Dict{String, Int64}(),
     audit_by_fill = Dict{String, Any}(),
     scale = ParityScale(),
+    marks_twice = Union{Nothing, Int128}[
+        p.mark_price_ticks === nothing ? nothing : 2 * Int128(p.mark_price_ticks) for p in ledger
+    ],
 )
     venue_indices = Int[]
     venue_step = Dict{Int64, Int64}()
@@ -282,16 +286,17 @@ function _outcome_view(
         length(step_fills) > 1 || continue
         prefix = NTuple{4, Int64}[]
         window = (typemax(Int64), typemin(Int64), Int64(0), Int64(0))
-        mark = ledger[step].mark_price_ticks
+        mid = marks_twice[step]
         for fill in step_fills
             state = get(audit_by_fill, fill.fill_id, nothing)
             equity = if state === nothing
                 nothing
             elseif iszero(state.inventory_after)
                 state.cash_after
-            elseif mark === nothing
+            elseif mid === nothing
                 nothing
             else
+                mark = Int64(state.inventory_after >= 0 ? fld(mid, 2) : cld(mid, 2))
                 _checked_i64(
                     Int128(state.cash_after) +
                     Int128(Simulation._signed_mark_value(scale, mark, state.inventory_after)),
@@ -376,6 +381,7 @@ function _outcome_view(
         fill_positions,
         sign_positions,
         fill_prefix_windows,
+        marks_twice,
         audit_by_fill,
         scale,
     )
@@ -529,14 +535,18 @@ function _horizon_outcome(
         nothing
     elseif partial_step && closing_audit.inventory_after == 0
         closing_audit.cash_after
-    elseif partial_step && finish.mark_price_ticks === nothing
+    elseif partial_step && view.marks_twice[end_index] === nothing
         nothing
     elseif partial_step
         _checked_i64(
             Int128(closing_audit.cash_after) + Int128(
                 Simulation._signed_mark_value(
                     view.scale,
-                    finish.mark_price_ticks,
+                    Int64(
+                        closing_audit.inventory_after >= 0 ?
+                        fld(view.marks_twice[end_index], 2) :
+                        cld(view.marks_twice[end_index], 2),
+                    ),
                     closing_audit.inventory_after,
                 ),
             ),

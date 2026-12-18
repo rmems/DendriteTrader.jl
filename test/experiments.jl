@@ -746,6 +746,20 @@ end
     flat_result = ex._horizon_outcome(vf, close_spec, 1, Int64(99))
     @test flat_result["max_drawdown_subunits"] == 2
     @test flat_result["max_adverse_excursion_subunits"] == -2
+    half_ledger = [prefix_ledger[1], prefix_ledger[2], lp(3, -1; equity = 204, mark = 101)]
+    vh = ex._outcome_view(
+        half_ledger,
+        prefix_fills,
+        PaperOrder[],
+        Dict{String, Int64}(),
+        Dict("prefix-1" => Int64(1), "prefix-2" => Int64(0), "prefix-3" => Int64(-1)),
+        prefix_audit,
+        ParityScale(),
+        Union{Nothing, Int128}[201, 201, 201],
+    )
+    half_result = ex._horizon_outcome(vh, close_spec, 1, Int64(99))
+    @test half_result["max_drawdown_subunits"] == 2
+    @test half_result["max_adverse_excursion_subunits"] == -2
     reverse_fill =
         Fill("reverse-fill", 7, 1, Sell, 100, 2, :maker, 0, 0, 30, 30, 20, 10, 10, 1, :trade, 3)
     vreversed = ex._outcome_view(
