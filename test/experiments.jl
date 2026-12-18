@@ -1755,6 +1755,10 @@ end
         @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
         @test result.manifest["diagnostics"]["diagnostic_zero_latency"] === true
         @test "feed_delay_ns" in result.manifest["diagnostics"]["zero_latency_components"]
+        for phase in ("validation", "test")
+            @test result.metrics["forecast_evaluation"][phase]["zero_delay_anchors"] ==
+                  result.metrics["forecast_evaluation"][phase]["count"]
+        end
         @test compare_experiments([result])[1]["diagnostics"]["diagnostic_zero_latency"] === true
     end
 end
@@ -1895,6 +1899,7 @@ end
     mktempdir() do dir
         for key in (
             "julia_version",
+            "julia_threads",
             "os",
             "arch",
             "blas_backend",
@@ -1960,6 +1965,7 @@ end
         code["loaded_project"] = code["active_project"]
         keys = (
             "julia_version",
+            "julia_threads",
             "os",
             "arch",
             "blas_backend",
@@ -2002,9 +2008,11 @@ end
         first_run = reseal(first_run)
         second_run = reseal(second_run)
         @test length(compare_experiments([first_run, second_run])) == 2
-        for key in ("os", "arch", "blas_backend")
+        for key in ("os", "arch", "julia_threads", "blas_backend")
             original = code[key]
-            code[key] = key == "blas_backend" ? merge(original, Dict("threads" => -1)) : "different"
+            code[key] =
+                key == "blas_backend" ? merge(original, Dict("threads" => -1)) :
+                key == "julia_threads" ? -1 : "different"
             second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
                 sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
             )

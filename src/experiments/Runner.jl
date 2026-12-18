@@ -926,6 +926,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             _canon(
                 Dict(
                     "julia_version" => manifest["code"]["julia_version"],
+                    "julia_threads" => manifest["code"]["julia_threads"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
                     "blas_backend" => manifest["code"]["blas_backend"],
@@ -1032,6 +1033,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("experiment horizons changed since the run"))
         environment = Dict(
             "julia_version" => result.manifest["code"]["julia_version"],
+            "julia_threads" => result.manifest["code"]["julia_threads"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
             "blas_backend" => result.manifest["code"]["blas_backend"],
@@ -1156,9 +1158,7 @@ function _forecast_metrics(config, snapshots, phase, calls)
             confusion[actual, predicted] += 1
             brier += sum((probabilities[i] - (i == actual))^2 for i in 1:3)
             count += 1
-            zero_delay_anchors +=
-                config.feed isa ReceiveTimestampFeed &&
-                call.event.receive_ts_ns == call.event.exchange_ts_ns
+            zero_delay_anchors += call.event.receive_ts_ns == call.event.exchange_ts_ns
         end
         results[String(selected_phase)] = Dict(
             "classes" => collect(classes),

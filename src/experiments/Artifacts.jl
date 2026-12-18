@@ -239,6 +239,7 @@ function _publish_artifacts(result, output)
     environment = Dict(
         key => result.manifest["code"][key] for key in (
             "julia_version",
+            "julia_threads",
             "os",
             "arch",
             "blas_backend",
