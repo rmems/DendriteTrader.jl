@@ -450,9 +450,9 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "af6297372480c9a095c2c597fab4a7fe35c80d97ea4175a78342366fc658df7b"
+              "49c0d3e3845699815268b4fcbccf2189e8d09314e450190a3645d29ef6c83fbe"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
-              "0f3499c6e1870b30b88f4caaf7ccfcf14c259acc18729a286da8679421ac87a4"
+              "eff39c8d32f13fb5c98e90544e5d72e3648e8841dd84268a32fa03349ffa503a"
         @test isempty(result.manifest["artifacts"])
         normalization = JSON.parsefile(joinpath(outdir, "normalization.json"))
         @test haskey(normalization["parameters"], "mean_corrections")
@@ -1197,7 +1197,10 @@ end
             _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2"),
         )
         external = run_experiment(external_config; decide = _ -> nothing)
-        @test length(compare_experiments([run1, external])) == 2
+        @test_throws ArgumentError compare_experiments([run1, external])
+        @test length(
+            compare_experiments([run1, external]; external_inference_settings_verified = true),
+        ) == 2
         path = _exp_config(dir)
         digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
         write(path, replace(read(path, String), "[data]" => "[data]\nsha256 = \"$digest\""))
@@ -1440,7 +1443,7 @@ end
                 ctx.info_sequence == 16 ? OrderIntent(Buy, 1, 10_000; time_in_force = :ioc) :
                 nothing
         result = run_experiment(load_experiment_config(path); decide)
-        @test isempty(result.simulation.orders)
+        @test only(result.simulation.orders).terminal_reason == "phase_deadline"
         @test isempty(result.simulation.fills)
         audit = only(filter(row -> row["info_sequence"] == 16, result.trajectories))
         @test only(audit["decision"]["phase_blocked_intents"])["side"] == "buy"
@@ -1451,6 +1454,36 @@ end
         hold = run_experiment(load_experiment_config(path); decide = _ -> nothing)
         @test result.core_hash != hold.core_hash
         @test result.run_id != hold.run_id
+    end
+end
+
+@testset "pending order visibility is causal across phase boundaries" begin
+    mktempdir() do root
+        pending = Int[]
+        for boundary_ts in (1500, 1470)
+            dir = mktempdir(root)
+            splits = replace(_EXP_SPLITS, "evaluate_on = \"test\"" => "evaluate_on = \"all\"")
+            path = _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2")
+            write(path, replace(read(path, String), "order_entry_ns = 5" => "order_entry_ns = 120"))
+            events = _exp_events()
+            if boundary_ts != 1500
+                events[11] = _exp_tp(11, boundary_ts, Buy, 104, 4)
+            end
+            write(joinpath(dir, "session.jsonl"), join(_exp_event_json.(events), "\n") * "\n")
+            decide =
+                ctx ->
+                    ctx.info_sequence == 8 ? OrderIntent(Buy, 1, 102; time_in_force = :ioc) :
+                    nothing
+            signal = ctx -> Dict("pending" => length(ctx.open_orders))
+            result = run_experiment(load_experiment_config(path); decide, signal)
+            row = only(filter(row -> row["info_sequence"] == 9, result.trajectories))
+            push!(pending, row["signal"]["pending"])
+            if boundary_ts == 1470
+                @test only(result.simulation.orders).terminal_reason == "phase_deadline"
+                @test isempty(result.simulation.fills)
+            end
+        end
+        @test pending == [1, 1]
     end
 end
 
@@ -1962,6 +1995,8 @@ end
             "julia_interactive_threads",
             "active_extensions",
             "extensions_unchanged",
+            "loaded_package_ids",
+            "package_endpoints_match",
             "os",
             "arch",
             "blas_backend",
@@ -2010,8 +2045,11 @@ end
                 _exp_config(dir; policy = "name = \"external\"\nhorizon_events = 2"),
             )
             changed = run_experiment(external; decide = _ -> (BLAS.set_num_threads(2); nothing))
-            @test !changed.manifest["code"]["blas_backend"]["unchanged_during_run"]
-            @test_throws ArgumentError compare_experiments([changed])
+            @test !changed.manifest["code"]["blas_backend"]["endpoint_snapshots_match"]
+            @test_throws ArgumentError compare_experiments(
+                [changed];
+                external_inference_settings_verified = true,
+            )
         end
     finally
         BLAS.set_num_threads(original)
@@ -2031,6 +2069,8 @@ end
             "julia_interactive_threads",
             "active_extensions",
             "extensions_unchanged",
+            "loaded_package_ids",
+            "package_endpoints_match",
             "os",
             "arch",
             "blas_backend",
@@ -2079,13 +2119,14 @@ end
             "julia_threads",
             "julia_interactive_threads",
             "active_extensions",
+            "loaded_package_ids",
             "blas_backend",
         )
             original = code[key]
             code[key] =
                 key == "blas_backend" ? merge(original, Dict("threads" => -1)) :
                 key in ("julia_threads", "julia_interactive_threads") ? -1 :
-                key == "active_extensions" ? ["different"] : "different"
+                key in ("active_extensions", "loaded_package_ids") ? ["different"] : "different"
             second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
                 sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
             )
@@ -2106,6 +2147,12 @@ end
         )
         @test_throws ArgumentError compare_experiments([reseal(second_run)])
         code["extensions_unchanged"] = true
+        code["package_endpoints_match"] = false
+        second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+            sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+        )
+        @test_throws ArgumentError compare_experiments([reseal(second_run)])
+        code["package_endpoints_match"] = true
         library = first(code["blas_backend"]["libraries"])
         digest = library["sha256"]
         library["sha256"] = nothing

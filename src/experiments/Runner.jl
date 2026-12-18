@@ -318,6 +318,17 @@ function _active_extensions(deps)
     ])
 end
 
+function _loaded_package_ids(deps)
+    deps === nothing && return String[]
+    loaded = lock(Base.require_lock) do
+        collect(Base.loaded_modules)
+    end
+    return sort([
+        string(id.uuid) * ":" * id.name for (id, _) in loaded if
+        haskey(deps, id.name) && any(entry -> entry["uuid"] == string(id.uuid), deps[id.name])
+    ])
+end
+
 function _code_provenance()
     root = realpath(_package_root())
     git_root = _git("rev-parse", "--show-toplevel")
@@ -347,6 +358,7 @@ function _code_provenance()
         "julia_threads" => Threads.nthreads(),
         "julia_interactive_threads" => Threads.nthreads(:interactive),
         "active_extensions" => active_extensions,
+        "loaded_package_ids" => _loaded_package_ids(deps),
     )
 end
 
@@ -602,6 +614,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     end
     blas_backend = capture_blas_backend()
     initial_extensions = _active_extensions(first(_dependency_provenance()))
+    initial_packages = _loaded_package_ids(first(_dependency_provenance()))
     model = _build_model(config)
     if model !== nothing
         isempty(train_rows) && throw(
@@ -731,12 +744,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         else
             nothing
         end
-        intents =
+        requested =
             ctx.info_sequence in eval_set &&
             ctx.decision_ts_ns < phase_deadlines[ctx.info_sequence] ?
             _normalize_intents(decide_fn(policy_context, forecast)) :
             Union{OrderIntent, CancelIntent}[]
-        # Record requests that cannot take effect in this phase, but never forward them.
+        intents = copy(requested)
+        # Classify late actions for the export; the simulator preserves pending
+        # orders until the phase boundary before expiring them.
         blocked = Union{OrderIntent, CancelIntent}[]
         filter!(intents) do intent
             delay =
@@ -763,7 +778,7 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 blocked,
             ),
         )
-        return intents
+        return requested
     end
 
     portfolio = PaperPortfolio(
@@ -780,8 +795,14 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         limits = config.limits,
     )
     # End the execution replay at the test boundary. Keep the full input for provenance.
-    result = simulate!(portfolio, execution_session, wrapped; config = sim_config)
-    blas_backend["unchanged_during_run"] = blas_backend == capture_blas_backend()
+    result = simulate!(
+        portfolio,
+        execution_session,
+        wrapped;
+        config = sim_config,
+        action_deadline = ctx -> phase_deadlines[ctx.info_sequence],
+    )
+    blas_backend["endpoint_snapshots_match"] = blas_backend == capture_blas_backend()
     venue_steps = Dict(
         point.ref => index for
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
@@ -805,6 +826,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         throw(ErrorException("decision ledger and captured calls diverged"))
     records_by_decision = Dict{Int64, Vector{DecisionRecord}}()
     for record in result.decisions
+        delay = record.action == :submit ? config.latency.order_entry_ns : config.latency.cancel_ns
+        Int128(record.decision_ts_ns) + delay < phase_deadlines[record.info_sequence] || continue
         push!(get!(records_by_decision, record.decision_id, DecisionRecord[]), record)
     end
     realized_by_fill = Dict{String, Int64}(
@@ -828,7 +851,11 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     view = _outcome_view(
         result.ledger,
         result.fills,
-        result.orders,
+        [
+            order for order in result.orders if
+            Int128(order.decision_ts_ns) + config.latency.order_entry_ns <
+            phase_deadlines[order.info_sequence]
+        ],
         realized_by_fill,
         inventory_by_fill,
         Dict{String, Any}(row.fill_id => row for row in result.audit if row.fill_id !== nothing),
@@ -980,6 +1007,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
     manifest["code"]["blas_backend"] = blas_backend
     manifest["code"]["extensions_unchanged"] =
         initial_extensions == manifest["code"]["active_extensions"]
+    manifest["code"]["package_endpoints_match"] =
+        initial_packages == manifest["code"]["loaded_package_ids"]
     if bytes2hex(sha256(_canon(_effective_horizons(config.horizons)))) !=
        config.source_horizons_hash
         manifest["reproduction"]["command"] = nothing
@@ -1020,6 +1049,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                         manifest["code"]["julia_interactive_threads"],
                     "active_extensions" => manifest["code"]["active_extensions"],
                     "extensions_unchanged" => manifest["code"]["extensions_unchanged"],
+                    "loaded_package_ids" => manifest["code"]["loaded_package_ids"],
+                    "package_endpoints_match" => manifest["code"]["package_endpoints_match"],
                     "os" => manifest["code"]["os"],
                     "arch" => manifest["code"]["arch"],
                     "blas_backend" => manifest["code"]["blas_backend"],
@@ -1094,16 +1125,28 @@ _effective_horizons(horizons) = [
 ]
 
 """
-    compare_experiments(results)
+    compare_experiments(results; external_inference_settings_verified=false)
 
 Compare independently run test-only policies using identical replay bytes, split,
 account, latency, execution assumptions, seeds and horizon definitions. Returns
 each run's test forecast scores and paper simulation metrics. External and neural
 policies may participate through the external callback interface. Missing forecast
 scores are represented by `nothing`.
+
+External policies require the caller to independently verify the inference settings
+throughout each run and attest this with `external_inference_settings_verified=true`.
+Package IDs and BLAS settings are sampled at the run endpoints, not continuously;
+effective Julia preferences are not captured by the comparison contract.
 """
-function compare_experiments(results::AbstractVector{ExperimentResult})
+function compare_experiments(
+    results::AbstractVector{ExperimentResult};
+    external_inference_settings_verified = false,
+)
     isempty(results) && throw(ArgumentError("at least one experiment is required"))
+    if any(result -> result.config.policy == :external, results) &&
+       external_inference_settings_verified !== true
+        throw(ArgumentError("external inference settings require independent verification"))
+    end
     function comparison_contract(result)
         bytes2hex(sha256(_canon(result.manifest["hashes"]))) == result.hashes_hash ||
             throw(ArgumentError("experiment checksums changed since the run"))
@@ -1130,6 +1173,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             "julia_interactive_threads" => result.manifest["code"]["julia_interactive_threads"],
             "active_extensions" => result.manifest["code"]["active_extensions"],
             "extensions_unchanged" => result.manifest["code"]["extensions_unchanged"],
+            "loaded_package_ids" => result.manifest["code"]["loaded_package_ids"],
+            "package_endpoints_match" => result.manifest["code"]["package_endpoints_match"],
             "os" => result.manifest["code"]["os"],
             "arch" => result.manifest["code"]["arch"],
             "blas_backend" => result.manifest["code"]["blas_backend"],
@@ -1147,10 +1192,12 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("loaded dependencies differ from active manifest"))
         environment["extensions_unchanged"] ||
             throw(ArgumentError("active package extensions changed during the run"))
+        environment["package_endpoints_match"] ||
+            throw(ArgumentError("loaded packages differ between run endpoints"))
         environment["blas_backend"]["all_forwards_attributed"] ||
             throw(ArgumentError("BLAS contains unattributed routine targets"))
-        environment["blas_backend"]["unchanged_during_run"] ||
-            throw(ArgumentError("BLAS configuration changed during the run"))
+        environment["blas_backend"]["endpoint_snapshots_match"] ||
+            throw(ArgumentError("BLAS endpoint configurations differ"))
         environment["blas_backend"]["thread_settings_verified"] &&
         all(lib -> lib["sha256"] !== nothing, environment["blas_backend"]["libraries"]) ||
             throw(ArgumentError("BLAS backend or thread settings cannot be verified"))

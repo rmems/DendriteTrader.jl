@@ -258,8 +258,14 @@ external-policy callbacks; only qualified candidates should be compared.
 Comparisons require a verifiable single OpenBLAS backend, its loaded library checksum,
 thread count and attributed routine routing. Other backend configurations can run and
 publish artifacts, but are rejected for comparison until their settings can be verified.
-External callbacks must keep BLAS settings stable throughout a run; comparison rejects
-runs whose initial and final configurations differ. Run-level drawdown is sampled at
+External callbacks must keep BLAS settings stable throughout a run. Endpoint snapshots
+cannot detect temporary changes, and effective Julia package preferences are not recorded.
+Before comparing external policies, independently verify their inference settings throughout
+each run, including preferences and transient BLAS settings, and pass
+`external_inference_settings_verified=true` to attest that verification. Comparisons reject
+runs whose loaded package IDs or BLAS settings differ at their endpoints. Orders whose
+activation would cross a phase boundary remain visible as pending until that boundary,
+when they expire before activation. Run-level drawdown is sampled at
 ledger steps, while horizon excursions also include the fill states retained in the audit.
 Forecast scores include the multiclass Brier score and per-class error rates,
 with validation and test reported separately. Overlapping window statistics are
