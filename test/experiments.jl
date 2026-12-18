@@ -1315,3 +1315,13 @@ end
         @test haskey(row["outcome"], "one")
     end
 end
+
+@testset "forecast training split must exceed label horizon" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "train_size = 10" => "train_size = 2")
+        @test_throws ArgumentError load_experiment_config(_exp_config(dir; splits))
+        @test load_experiment_config(
+            _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2"),
+        ).train_size == 2
+    end
+end
