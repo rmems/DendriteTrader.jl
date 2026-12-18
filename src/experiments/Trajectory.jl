@@ -115,6 +115,7 @@ end
 function _intent_dicts(call::TrajectoryCall, records, orders)
     submits = [r for r in records if r.action == :submit]
     cancels = [r for r in records if r.action == :cancel]
+    orders_by_id = Dict(order.order_id => order for order in orders)
     submit_index = 0
     cancel_index = 0
     dicts = Dict{String, Any}[]
@@ -122,10 +123,7 @@ function _intent_dicts(call::TrajectoryCall, records, orders)
         if intent isa OrderIntent
             submit_index += 1
             record = submit_index <= length(submits) ? submits[submit_index] : nothing
-            order_index =
-                record === nothing ? nothing :
-                findfirst(order -> order.order_id == record.order_id, orders)
-            order = order_index === nothing ? nothing : orders[order_index]
+            order = record === nothing ? nothing : get(orders_by_id, record.order_id, nothing)
             push!(
                 dicts,
                 Dict{String, Any}(
