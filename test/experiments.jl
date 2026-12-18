@@ -1650,6 +1650,8 @@ end
     mktempdir() do dir
         for key in (
             "julia_version",
+            "os",
+            "arch",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
@@ -1689,6 +1691,8 @@ end
         code["loaded_project"] = code["active_project"]
         keys = (
             "julia_version",
+            "os",
+            "arch",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
@@ -1728,6 +1732,15 @@ end
         first_run = reseal(first_run)
         second_run = reseal(second_run)
         @test length(compare_experiments([first_run, second_run])) == 2
+        for key in ("os", "arch")
+            original = code[key]
+            code[key] = "different"
+            second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
+                sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),
+            )
+            @test_throws ArgumentError compare_experiments([first_run, reseal(second_run)])
+            code[key] = original
+        end
         code["dependencies"]["JSON"][1]["git_tree_sha1"] = "different-tree"
         second_run.manifest["hashes"]["environment_sha256"] = bytes2hex(
             sha256(DendriteTrader.Experiments._canon(Dict(key => code[key] for key in keys))),

@@ -855,6 +855,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             _canon(
                 Dict(
                     "julia_version" => manifest["code"]["julia_version"],
+                    "os" => manifest["code"]["os"],
+                    "arch" => manifest["code"]["arch"],
                     "git_commit" => manifest["code"]["git_commit"],
                     "source_sha256" => manifest["code"]["source_sha256"],
                     "loaded_source_sha256" => manifest["code"]["loaded_source_sha256"],
@@ -952,6 +954,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("experiment horizons changed since the run"))
         environment = Dict(
             "julia_version" => result.manifest["code"]["julia_version"],
+            "os" => result.manifest["code"]["os"],
+            "arch" => result.manifest["code"]["arch"],
             "git_commit" => result.manifest["code"]["git_commit"],
             "source_sha256" => result.manifest["code"]["source_sha256"],
             "loaded_source_sha256" => result.manifest["code"]["loaded_source_sha256"],

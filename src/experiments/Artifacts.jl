@@ -238,6 +238,8 @@ function _publish_artifacts(result, output)
     environment = Dict(
         key => result.manifest["code"][key] for key in (
             "julia_version",
+            "os",
+            "arch",
             "git_commit",
             "source_sha256",
             "loaded_source_sha256",
