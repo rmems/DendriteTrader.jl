@@ -1320,8 +1320,35 @@ end
     mktempdir() do dir
         splits = replace(_EXP_SPLITS, "train_size = 10" => "train_size = 2")
         @test_throws ArgumentError load_experiment_config(_exp_config(dir; splits))
+        too_short = replace(_EXP_SPLITS, "train_size = 10" => "train_size = 3")
+        @test_throws ArgumentError load_experiment_config(_exp_config(dir; splits = too_short))
         @test load_experiment_config(
             _exp_config(dir; splits, policy = "name = \"external\"\nhorizon_events = 2"),
         ).train_size == 2
+    end
+end
+
+@testset "zero cost diagnostics are published" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        write(
+            path,
+            replace(
+                read(path, String),
+                "maker_fee_ppm = 10" => "maker_fee_ppm = 0",
+                "taker_fee_ppm = 10" => "taker_fee_ppm = 0",
+            ),
+        )
+        result = run_experiment(load_experiment_config(path))
+        @test result.manifest["diagnostics"]["diagnostic_zero_cost"] === true
+        @test result.manifest["diagnostics"]["diagnostic_zero_latency"] === false
+        out = joinpath(dir, "out")
+        write_artifacts(result, out)
+        @test JSON.parsefile(joinpath(out, "manifest.json"))["diagnostics"]["diagnostic_zero_cost"] ===
+              true
+        @test occursin(
+            "diagnostic run, not a profitability claim",
+            read(joinpath(out, "summary.md"), String),
+        )
     end
 end

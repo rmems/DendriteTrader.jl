@@ -411,8 +411,12 @@ function load_experiment_config(path::AbstractString)
     test_size = _req_int(splits, "test_size", "splits")
     _positive(train_size, "splits train_size")
     policy_name == "forecast" &&
-        train_size <= horizon &&
-        throw(ArgumentError("[splits] `train_size` must exceed [policy] `horizon_events`"))
+        Int128(train_size) < Int128(horizon) + 2 &&
+        throw(
+            ArgumentError(
+                "[splits] `train_size` must be at least [policy] `horizon_events` plus two",
+            ),
+        )
     _positive(validation_size, "splits validation_size")
     _positive(test_size, "splits test_size")
     embargo = _opt_int(splits, "embargo", "splits", Int(horizon))
