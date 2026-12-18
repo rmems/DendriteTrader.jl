@@ -807,7 +807,15 @@ function _submit!(
     order_id = Int64(length(state.orders) + 1)
     reason = _risk_reject_reason(state, intent)
     decision_ts = ctx.decision_ts_ns
-    activation = reason === nothing ? activation_time(state.config.latency, decision_ts) : nothing
+    wide_activation = Int128(decision_ts) + state.config.latency.order_entry_ns
+    blocked = reason === nothing && deadline !== nothing && wide_activation >= deadline
+    activation = if reason !== nothing
+        nothing
+    elseif blocked
+        wide_activation
+    else
+        activation_time(state.config.latency, decision_ts)
+    end
     order = PaperOrder(
         order_id,
         decision_id,
@@ -831,7 +839,7 @@ function _submit!(
     if reason === nothing
         state.indexes.live_count += 1
         _change_live!(state, order, Int64(0), order.remaining_lots)
-        if deadline !== nothing && Int128(activation) >= deadline
+        if blocked
             _schedule!(state, Int64(deadline), _RANK_PHASE_EXPIRY, order_id)
         else
             _schedule!(state, activation, _RANK_ACTIVATION, order_id)
@@ -866,7 +874,7 @@ function _submit!(
             intent.tag,
             reason === nothing,
             reason,
-            activation,
+            activation === nothing || activation > typemax(Int64) ? nothing : Int64(activation),
             ctx.reported_inventory_lots,
         ),
     )
@@ -1149,6 +1157,7 @@ function simulate!(
     abs(portfolio.inventory_lots) <= config.limits.max_inventory_lots ||
         throw(ArgumentError("initial inventory exceeds max_inventory_lots"))
     _assert_label_free(decide)
+    action_deadline === nothing || _assert_label_free(action_deadline)
 
     events = session.events
     available = [available_time(config.feed, event) for event in events]

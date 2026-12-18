@@ -1558,6 +1558,15 @@ end
             config = _config(0),
         )
         @test (portfolio.cash_subunits, length(portfolio.audit)) == before
+        deadline_peeking = ctx -> ctx.decision_ts_ns + (first(labels).label == Up ? 6 : 1)
+        @test_throws ArgumentError simulate!(
+            portfolio,
+            _session(events),
+            ctx -> OrderIntent(Buy, 1, 102);
+            config = _config(5),
+            action_deadline = deadline_peeking,
+        )
+        @test (portfolio.cash_subunits, length(portfolio.audit)) == before
         # Pinned limit of the best-effort scan (documented as 4 levels, counting the
         # closure's capture field as level 1): a label 4 levels down is caught, 5 is not.
         # The structural guarantee above does not depend on the scan.

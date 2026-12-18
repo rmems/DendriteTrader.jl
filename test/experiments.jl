@@ -1454,6 +1454,26 @@ end
         hold = run_experiment(load_experiment_config(path); decide = _ -> nothing)
         @test result.core_hash != hold.core_hash
         @test result.run_id != hold.run_id
+        rejected = run_experiment(
+            load_experiment_config(path);
+            decide = ctx -> ctx.info_sequence == 16 ? OrderIntent(Buy, 101, 102) : nothing,
+        )
+        rejected_row = only(filter(row -> row["info_sequence"] == 16, rejected.trajectories))
+        rejected_intent = only(rejected_row["decision"]["phase_blocked_intents"])
+        @test rejected_intent["accepted"] === false
+        @test rejected_intent["submission_reason"] == "order_size_limit"
+        @test rejected_intent["venue_status"] == "rejected"
+        @test rejected_intent["order_id"] == 1
+        write(
+            path,
+            replace(
+                read(path, String),
+                "order_entry_ns = 120" => "order_entry_ns = 9223372036854775807",
+            ),
+        )
+        huge = run_experiment(load_experiment_config(path); decide)
+        @test only(huge.simulation.orders).terminal_reason == "phase_deadline"
+        @test isempty(huge.simulation.fills)
     end
 end
 
@@ -1473,14 +1493,20 @@ end
             decide =
                 ctx ->
                     ctx.info_sequence == 8 ? OrderIntent(Buy, 1, 102; time_in_force = :ioc) :
-                    nothing
+                    ctx.info_sequence == 9 && boundary_ts == 1470 ?
+                    CancelIntent(only(ctx.open_orders).order_id) : nothing
             signal = ctx -> Dict("pending" => length(ctx.open_orders))
             result = run_experiment(load_experiment_config(path); decide, signal)
             row = only(filter(row -> row["info_sequence"] == 9, result.trajectories))
             push!(pending, row["signal"]["pending"])
             if boundary_ts == 1470
-                @test only(result.simulation.orders).terminal_reason == "phase_deadline"
+                @test only(result.simulation.orders).status == :cancelled
                 @test isempty(result.simulation.fills)
+                submitted = only(filter(row -> row["info_sequence"] == 8, result.trajectories))
+                blocked = only(submitted["decision"]["phase_blocked_intents"])
+                @test blocked["order_id"] == 1
+                @test blocked["accepted"] === true
+                @test blocked["venue_status"] == "cancelled"
             end
         end
         @test pending == [1, 1]
