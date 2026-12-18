@@ -362,3 +362,5 @@ In `all` mode validation and embargo rows can also inherit exposure from earlier
 Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.
 
 Experiment results retain top-of-book snapshots; external callbacks receive the full observed book during each decision. The audit records the market event needed to reconstruct depth.
+
+A `close` horizon ends when the anchored position becomes flat or reverses sign; a reversal closes the old position and opens a new one.

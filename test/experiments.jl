@@ -441,7 +441,7 @@ end
         # Golden digests pin the canonical tiny fixture output, independent of the
         # manifest's self-reported hashes and its timestamp/path-dependent files.
         @test bytes2hex(sha256(read(joinpath(outdir, "trajectory.jsonl")))) ==
-              "cbc6ea7fecab966d7b8720c7715af8578609380caac97aa15c26d34b19b0cf43"
+              "07691427ae4052c62e7ae309e4a837bc78e94521be8399e3f6137248124ee31d"
         @test bytes2hex(sha256(read(joinpath(outdir, "snn_trajectory.jsonl")))) ==
               "8f89edbb030c222a96690b3c08731b4bfc33ac153bfdf3ea097adac4778189c1"
         @test isempty(result.manifest["artifacts"])
@@ -1753,5 +1753,24 @@ end
         write(joinpath(dir, "session.jsonl"), join(lines, "\n") * "\n")
         result = run_experiment(load_experiment_config(path); decide = _ -> nothing)
         @test result.metrics["diagnostics"]["diagnostic_zero_latency"] === true
+    end
+end
+
+@testset "unevaluated observations have no outcome labels" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        @test all(
+            row -> isempty(row["outcome"]["horizons"]),
+            filter(row -> !row["decision"]["evaluated"], result.trajectories),
+        )
+    end
+end
+@testset "publication rejects changed diagnostic labels" begin
+    mktempdir() do dir
+        result = run_experiment(load_experiment_config(_exp_config(dir)))
+        result.manifest["diagnostics"]["diagnostic_zero_latency"] = true
+        out = joinpath(dir, "out")
+        @test_throws ArgumentError write_artifacts(result, out)
+        @test isempty(readdir(out))
     end
 end

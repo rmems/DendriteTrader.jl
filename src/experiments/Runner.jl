@@ -218,7 +218,7 @@ function _loaded_dependencies_match(deps)
         entries = get(deps, id.name, nothing)
         entries === nothing && continue
         matching = filter(entry -> entry["uuid"] == string(id.uuid), entries)
-        isempty(matching) && continue
+        isempty(matching) && return false
         loaded_path = pathof(mod)
         resolved_path = Base.locate_package(id)
         (
@@ -705,6 +705,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
                 evaluated,
             ),
         )
+        if !evaluated
+            trajectories[end]["outcome"]["horizons"] = Dict{String, Any}()
+        end
         push!(predictions, _prediction_row(call, call_phase, records, placeholder_run_id))
         push!(
             snn,
