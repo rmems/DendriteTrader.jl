@@ -1561,6 +1561,9 @@ end
 @testset "comparison verifies execution environment" begin
     mktempdir() do dir
         result = run_experiment(load_experiment_config(_exp_config(dir)))
+        @test length(result.manifest["code"]["source_sha256"]) == 64
+        result.manifest["code"]["source_sha256"] = "different"
+        @test_throws ArgumentError compare_experiments([result])
         result.manifest["code"]["manifest_toml_sha256"] = "different"
         @test_throws ArgumentError compare_experiments([result])
         result.manifest["code"]["julia_version"] = "0.0.0"

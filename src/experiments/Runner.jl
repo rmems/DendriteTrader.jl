@@ -184,6 +184,22 @@ function _signal_payload(value::AbstractFloat)
 end
 _signal_payload(value) = throw(ArgumentError("unsupported signal value type $(typeof(value))"))
 
+function _source_fingerprint()
+    root = dirname(dirname(@__DIR__))
+    source = joinpath(root, "src")
+    paths = sort!([
+        joinpath(dir, file) for (dir, _, files) in walkdir(source) for
+        file in files if endswith(file, ".jl")
+    ])
+    entries = [
+        Dict(
+            "path" => replace(relpath(path, root), '\\' => '/'),
+            "sha256" => bytes2hex(sha256(read(path))),
+        ) for path in paths
+    ]
+    return bytes2hex(sha256(_canon(entries)))
+end
+
 function _code_provenance()
     root = realpath(dirname(dirname(@__DIR__)))
     git_root = _git("rev-parse", "--show-toplevel")
@@ -199,6 +215,7 @@ function _code_provenance()
         "package_version" => version === nothing ? nothing : string(version),
         "git_commit" => commit === nothing || isempty(commit) ? nothing : commit,
         "git_dirty" => dirty === nothing ? nothing : !isempty(dirty),
+        "source_sha256" => _source_fingerprint(),
         "dependencies" => deps,
         "manifest_toml_sha256" => manifest_sha,
         "os" => String(Sys.KERNEL),
@@ -752,6 +769,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             _canon(
                 Dict(
                     "julia_version" => manifest["code"]["julia_version"],
+                    "git_commit" => manifest["code"]["git_commit"],
+                    "source_sha256" => manifest["code"]["source_sha256"],
                     "dependencies" => manifest["code"]["dependencies"],
                     "manifest_toml_sha256" => manifest["code"]["manifest_toml_sha256"],
                 ),
@@ -818,6 +837,8 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
             throw(ArgumentError("experiment horizons changed since the run"))
         environment = Dict(
             "julia_version" => result.manifest["code"]["julia_version"],
+            "git_commit" => result.manifest["code"]["git_commit"],
+            "source_sha256" => result.manifest["code"]["source_sha256"],
             "dependencies" => result.manifest["code"]["dependencies"],
             "manifest_toml_sha256" => result.manifest["code"]["manifest_toml_sha256"],
         )
