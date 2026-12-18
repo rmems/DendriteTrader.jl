@@ -1156,3 +1156,60 @@ end
               nothing
     end
 end
+
+@testset "review regressions: inputs, seeds, and bounded snapshots" begin
+    mktempdir() do dir
+        path = _exp_config(dir)
+        text = read(path, String)
+        text = replace(text, "seed = 7" => "seed = 0x8000000000000000")
+        text =
+            replace(text, "label_threshold_ticks = 0" => "label_threshold_ticks = 9007199254740993")
+        write(path, text)
+        config = load_experiment_config(path)
+        @test config.seed == UInt64(0x8000000000000000)
+        @test config.fill_model.seed == config.seed
+        @test config.label_threshold_ticks === Int64(9007199254740993)
+        write(path, replace(text, "[fees]" => "[fill]\nseed = 0xffffffffffffffff\n[fees]"))
+        @test load_experiment_config(path).fill_model.seed == typemax(UInt64)
+        target = joinpath(dir, "existing")
+        write(target, "original")
+        @test_throws Exception DendriteTrader.Experiments._write_atomic(target, "changed")
+        @test read(target, String) == "original"
+        book = OrderBookState(:SIM, "XYZ")
+        for i in 1:1000
+            book.bids[i] = 1
+            book.asks[2000 + i] = 1
+        end
+        top = snapshot(book; depth = 1)
+        @test Base.summarysize(top.bids) < 200
+        @test Base.summarysize(top.asks) < 200
+    end
+end
+
+@testset "unused duplicate sequences cannot relabel test" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        path = _exp_config(dir; splits)
+        session = joinpath(dir, "session.jsonl")
+        data = read(session, String)
+        old = _exp_event_json(_exp_events()[23])
+        write(session, replace(data, old => replace(old, "\"sequence\":23" => "\"sequence\":19")))
+        result = run_experiment(load_experiment_config(path))
+        @test only(filter(row -> row["info_sequence"] == 19, result.trajectories))["phase"] ==
+              "test"
+    end
+end
+
+@testset "session path follows the resolved config directory" begin
+    if !Sys.iswindows()
+        mktempdir() do dir
+            archive = mkdir(joinpath(dir, "archive"))
+            mkdir(joinpath(archive, "sub"))
+            _exp_config(archive)
+            symlink(joinpath(archive, "sub"), joinpath(dir, "link"))
+            path = joinpath(dir, "link", "..", "experiment.toml")
+            config = load_experiment_config(path)
+            @test realpath(config.session_path) == realpath(joinpath(archive, "session.jsonl"))
+        end
+    end
+end

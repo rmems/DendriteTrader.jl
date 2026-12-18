@@ -226,8 +226,8 @@ events have phase `unused` and are excluded from execution.
 `write_artifacts` writes the artifact set: `manifest.json`, `metrics.json`,
 `predictions.jsonl`, `trajectory.jsonl`, `snn_trajectory.jsonl`,
 `normalization.json` and `summary.md`. Each file is written atomically (unique
-temp file then rename) and the manifest — which records the SHA-256 of every other
-artifact — is written last, so a manifest whose hashes match the files on disk
+temp file then a no-clobber hard link) and the manifest — which records the SHA-256 of every other
+artifact — is written last. Artifact paths must not already exist, so use a fresh output directory. A manifest whose hashes match the files on disk
 marks a complete set.
 
 Each `trajectory.jsonl` row is a `paper_trajectory_step` preserving

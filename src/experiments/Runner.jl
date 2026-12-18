@@ -344,7 +344,8 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
             throw(ArgumentError("train, validation and test must have distinct timestamps"))
     end
     phase = _phase_tags(split, n)
-    phase_by_sequence = Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:n)
+    phase_by_sequence =
+        Dict{Int64, Symbol}(events[index].sequence => phase[index] for index in 1:last(split.test))
     eval_set = _eval_sequences(events, split, config.evaluate_on)
     phase_deadlines = Dict{Int64, Int128}()
     deadline = Int128(typemax(Int64)) + 1

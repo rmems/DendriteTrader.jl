@@ -66,7 +66,7 @@ struct ExperimentConfig
     ridge::Float64
     order_lots::Int64
     policy_max_inventory_lots::Int64
-    label_threshold_ticks::Float64
+    label_threshold_ticks::Real
     train_size::Int
     validation_size::Int
     test_size::Int
@@ -240,8 +240,7 @@ function load_experiment_config(path::AbstractString)
     _check_keys(data, ("session", "sha256", "allow_sequence_gaps"), "data")
     session_rel = _req_string(data, "session", "data")
     session_path =
-        isabspath(session_rel) ? session_rel :
-        normpath(joinpath(dirname(abspath(path)), session_rel))
+        isabspath(session_rel) ? session_rel : joinpath(dirname(source_resolved_path), session_rel)
     pinned = haskey(data, "sha256") ? lowercase(_req_string(data, "sha256", "data")) : nothing
     allow_gaps = _opt_bool(data, "allow_sequence_gaps", "data", false)
 
@@ -299,7 +298,12 @@ function load_experiment_config(path::AbstractString)
     _check_keys(fill, ("queue_position", "taker_slippage_ticks", "seed"), "fill")
     queue = _opt_string(fill, "queue_position", "fill", "back")
     slippage = _opt_int(fill, "taker_slippage_ticks", "fill", 0)
-    fill_seed = _opt_int(fill, "seed", "fill", Int64(seed))
+    fill_seed_value = get(fill, "seed", seed)
+    fill_seed_value isa Integer &&
+    !(fill_seed_value isa Bool) &&
+    0 <= fill_seed_value <= typemax(UInt64) ||
+        throw(ArgumentError("[fill] `seed` must be a non-negative UInt64"))
+    fill_seed = UInt64(fill_seed_value)
     fill_model = L2QueueApproximation(;
         queue_position = Symbol(queue),
         taker_slippage_ticks = slippage,
@@ -389,7 +393,9 @@ function load_experiment_config(path::AbstractString)
     _positive(order_lots, "policy order_lots")
     policy_cap = _opt_int(policy_table, "max_inventory_lots", "policy", 10)
     _positive(policy_cap, "policy max_inventory_lots")
-    label_threshold = _opt_number(policy_table, "label_threshold_ticks", "policy", 0.0)
+    label_threshold = get(policy_table, "label_threshold_ticks", 0.0)
+    label_threshold isa Real && !(label_threshold isa Bool) && isfinite(label_threshold) ||
+        throw(ArgumentError("[policy] `label_threshold_ticks` must be finite"))
     label_threshold >= 0 ||
         throw(ArgumentError("[policy] `label_threshold_ticks` must be non-negative"))
 

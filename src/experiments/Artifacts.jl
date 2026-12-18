@@ -2,7 +2,7 @@
 
 # Artifact writer for `run_experiment` output (Task 6 / issue #76). Every artifact
 # is canonical JSON (or canonical-JSON lines), written atomically via a temp file
-# then rename. The manifest is written last and records the SHA-256 of every other
+# then a no-clobber hard link. The manifest is written last and records the SHA-256 of every other
 # artifact, so a result set verifies end to end.
 
 const ARTIFACT_FILES = (
@@ -19,10 +19,9 @@ function _write_atomic(path::AbstractString, contents::AbstractString)
     mktemp(dirname(abspath(path))) do temporary, io
         write(io, contents) == ncodeunits(contents) || error("short artifact write")
         close(io)
-        # A filesystem rename replaces files atomically and refuses directories.
-        # Julia 1.10's mv(force=true) removes the destination recursively.
-        err = ccall(:jl_fs_rename, Int32, (Cstring, Cstring), temporary, path)
-        err < 0 && Base.uv_error("rename artifact $(repr(path))", err)
+        # Linking publishes atomically and fails if any destination already exists,
+        # including if the output path was redirected after preflight.
+        Base.Filesystem.hardlink(temporary, path)
     end
     return nothing
 end
@@ -153,7 +152,7 @@ end
 Write the Task 6 artifact set under `dir` (created if needed): `manifest.json`,
 `metrics.json`, `predictions.jsonl`, `trajectory.jsonl`, `snn_trajectory.jsonl`,
 `normalization.json` and `summary.md`. Each file write is atomic (unique temp file
-then rename) and `manifest.json` — which records the SHA-256 of every other
+then no-clobber hard link) and `manifest.json` — which records the SHA-256 of every other
 artifact under `"artifacts"` — is written last, so a manifest whose hashes match
 the files on disk marks a complete set. Returns the written paths. If a process
 is killed during publication, verify that its PID is no longer active before
@@ -169,8 +168,9 @@ function write_artifacts(result::ExperimentResult, dir::AbstractString)
     )
     for name in (ARTIFACT_FILES..., basename(lock_path))
         destination = joinpath(output, name)
-        isdir(destination) &&
-            throw(ArgumentError("artifact destination is a directory: $(destination)"))
+        ispath(destination) &&
+            name != basename(lock_path) &&
+            throw(ArgumentError("artifact destination already exists: $(destination)"))
         candidate = ispath(destination) ? realpath(destination) : destination
         for (input, identity) in inputs
             same_path =
