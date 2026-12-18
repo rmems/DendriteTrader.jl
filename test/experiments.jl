@@ -771,10 +771,33 @@ end
         @test table[1]["forecast_evaluation"]["count"] > 0
         @test table[2]["forecast_evaluation"]["count"] > 0
         @test [entry["model"] for entry in table] == ["imbalance", "stationary"]
+        path = _exp_config(dir)
+        digest = bytes2hex(sha256(read(joinpath(dir, "session.jsonl"))))
+        write(path, replace(read(path, String), "[data]" => "[data]\nsha256 = \"$digest\""))
+        pinned = run_experiment(load_experiment_config(path))
+        @test length(compare_experiments([baseline, pinned])) == 2
         @test_throws ArgumentError compare_experiments(ExperimentResult[])
         different = load_experiment_config(
             _exp_config(dir; splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")),
         )
         @test_throws ArgumentError compare_experiments([baseline, run_experiment(different)])
+    end
+end
+
+@testset "unused tail cannot change compact supervision" begin
+    mktempdir() do dir
+        splits = replace(_EXP_SPLITS, "test_size = 6" => "test_size = 4")
+        path = _exp_config(dir; splits, outcomes = "")
+        data = joinpath(dir, "session.jsonl")
+        original = readlines(data)
+        full = run_experiment(load_experiment_config(path))
+        nearby = copy(original)
+        nearby[23] = replace(nearby[23], "\"exchange_ts_ns\":2100" => "\"exchange_ts_ns\":2055")
+        write(data, join(nearby, "\n") * "\n")
+        adjacent = run_experiment(load_experiment_config(path))
+        write(data, join(original[1:22], "\n") * "\n")
+        truncated = run_experiment(load_experiment_config(path))
+        unstamp(rows) = [Dict(k => v for (k, v) in row if k != "run_id") for row in rows]
+        @test unstamp(full.snn) == unstamp(adjacent.snn) == unstamp(truncated.snn)
     end
 end

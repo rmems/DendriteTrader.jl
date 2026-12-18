@@ -465,12 +465,9 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         (index, point) in enumerate(result.ledger) if point.kind == :venue_event
     )
     segment_ends = Dict{Int64, Int}()
-    segment_end =
-        last(split.test) == n ? length(result.ledger) :
-        findlast(
-            point -> point.ts_ns < events[last(split.test) + 1].exchange_ts_ns,
-            result.ledger,
-        )::Int
+    # The executed test prefix defines terminal state. Unused events cannot
+    # affect observations, labels, or settlement of the replayed prefix.
+    segment_end = length(result.ledger)
     for i in last(split.test):-1:1
         if i < last(split.test) && phase[i] != phase[i + 1]
             segment_end = venue_steps[events[i + 1].sequence] - 1
@@ -630,6 +627,7 @@ function compare_experiments(results::AbstractVector{ExperimentResult})
         delete!(config, "policy")
         if haskey(config, "data")
             delete!(config["data"], "session")
+            delete!(config["data"], "sha256")
         end
         return _canon(
             Dict(
