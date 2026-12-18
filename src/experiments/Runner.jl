@@ -628,12 +628,12 @@ function run_experiment(config::ExperimentConfig; decide = nothing, signal = not
         for row in snn
             row["prior_phase_exposure"] =
                 row["phase"] == "test" ||
-                (config.evaluate_on == :all && row["phase"] == "validation")
+                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo"))
         end
         for row in trajectories
             row["prior_phase_exposure"] =
                 row["phase"] == "test" ||
-                (config.evaluate_on == :all && row["phase"] == "validation")
+                (config.evaluate_on == :all && row["phase"] in ("validation", "embargo"))
         end
     end
 

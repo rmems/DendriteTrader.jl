@@ -1135,6 +1135,14 @@ end
             row -> row["prior_phase_exposure"],
             filter(row -> row["phase"] == "validation", result.trajectories),
         )
+        @test all(
+            row -> row["prior_phase_exposure"],
+            filter(row -> row["phase"] == "embargo", result.snn),
+        )
+        @test all(
+            row -> row["prior_phase_exposure"],
+            filter(row -> row["phase"] == "embargo", result.trajectories),
+        )
     end
 end
 

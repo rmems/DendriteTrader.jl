@@ -228,7 +228,8 @@ events have phase `unused` and are excluded from execution.
 `normalization.json` and `summary.md`. Each file is written atomically (unique
 temp file then a no-clobber hard link) and the manifest — which records the SHA-256 of every other
 artifact — is written last. Artifact paths must not already exist, so use a fresh output directory. A manifest whose hashes match the files on disk
-marks a complete set.
+marks a complete set. If publication is interrupted, retry into a fresh directory,
+for example `julia --project=. scripts/run_experiment.jl config.toml fresh-output`.
 
 Each `trajectory.jsonl` row is a `paper_trajectory_step` preserving
 `market state -> signal -> decision -> paper action -> outcome`: the observed book
@@ -357,7 +358,7 @@ reconciles
 In `validation_test` mode the paper account and resting orders continue across phases.
 Test rewards and metrics can therefore include exposure from validation actions; exports
 label test rows with `prior_phase_exposure`, and metrics report the continuous exposure.
-In `all` mode validation can also inherit exposure from training and embargo orders.
+In `all` mode validation and embargo rows can also inherit exposure from earlier orders.
 Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.
 
 Experiment results retain top-of-book snapshots; external callbacks receive the full observed book during each decision. The audit records the market event needed to reconstruct depth.

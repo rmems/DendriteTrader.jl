@@ -155,8 +155,8 @@ Write the Task 6 artifact set under `dir` (created if needed): `manifest.json`,
 then no-clobber hard link) and `manifest.json` — which records the SHA-256 of every other
 artifact under `"artifacts"` — is written last, so a manifest whose hashes match
 the files on disk marks a complete set. Returns the written paths. If a process
-is killed during publication, verify that its PID is no longer active before
-removing the leftover `.dendritetrader-write-lock` file and retrying.
+is killed during publication, retry into a fresh output directory. The CLI accepts
+an explicit output directory as its second argument.
 """
 function write_artifacts(result::ExperimentResult, dir::AbstractString)
     mkpath(dir)
