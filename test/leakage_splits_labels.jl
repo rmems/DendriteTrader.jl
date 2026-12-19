@@ -156,31 +156,42 @@ end
 
     split_kwargs = (train_size = 30, validation_size = 9, test_size = 9)
 
-    # Calling the API as documented ("embargo must be at least the maximum feature or
-    # label horizon") with the horizon declared in events. The embargo is applied in row
-    # positions, so it covers only embargo / rows_per_event events.
-    documented = walk_forward_splits(
+    # Row-index embargo still under-covers when several rows share a sequence:
+    # the call below uses an event-denominated horizon of 2 as if it were a row
+    # gap, so split 1 trains through row 30 (sequence 10) and validates from row 33
+    # (sequence 11). Train row 25 (sequence 9) has a target at sequence 11 inside
+    # validation, and validation row 33 (sequence 11) reads back to sequence 9.
+    row_indexed = walk_forward_splits(
         n;
         split_kwargs...,
         embargo = max(horizon, lookback),
         max_horizon = max(horizon, lookback),
     )
-    # KNOWN GAP (do not fix in this PR): `walk_forward_splits` indexes row positions,
-    # not event sequences, so an event-denominated horizon under-embargoes whenever more
-    # than one row maps to an event. These assertions document the leak and will start
-    # passing (and must be flipped to @test) once splits are sequence-aware or reject
-    # duplicate sequences.
+    row_label_violations = label_horizon_violations(row_indexed, row_sequences, target_of)
+    row_lookback_violations = feature_lookback_violations(row_indexed, row_sequences, lookback_of)
+    @test (1, 25) in row_label_violations
+    @test (1, 33) in row_lookback_violations
+    @test all(lookback_of(row) >= first(row_sequences) for (_, row) in row_lookback_violations)
+
+    # Sequence-aware API: the same event-denominated horizon is applied as a
+    # sequence distance, so train labels and validation lookbacks no longer overlap.
+    documented = walk_forward_splits(
+        n;
+        split_kwargs...,
+        embargo = max(horizon, lookback),
+        max_horizon = max(horizon, lookback),
+        row_sequences = row_sequences,
+    )
     label_violations = label_horizon_violations(documented, row_sequences, target_of)
     lookback_violations = feature_lookback_violations(documented, row_sequences, lookback_of)
-    @test_broken isempty(label_violations)
-    @test_broken isempty(lookback_violations)
-    # The violations are real event overlaps, not lookback starts at or below zero: e.g.
-    # split 1 trains through row 30 (sequence 10) and validates from row 33 (sequence 11),
-    # so train row 25 (sequence 9) has a target at sequence 11 inside validation, and
-    # validation row 33 (sequence 11) reads back to sequence 9 inside train.
-    @test (1, 25) in label_violations
-    @test (1, 33) in lookback_violations
-    @test all(lookback_of(row) >= first(row_sequences) for (_, row) in lookback_violations)
+    @test isempty(label_violations)
+    @test isempty(lookback_violations)
+    for split in documented
+        last_validation = last(split.validation)
+        first_test = first(split.test)
+        @test target_of(last_validation) < row_sequences[first_test]
+        @test lookback_of(first_test) > row_sequences[last_validation]
+    end
 
     # Scaling the row embargo by rows-per-event removes the overlap, which confirms the
     # violation above is a unit mismatch rather than a test artifact.
@@ -193,6 +204,36 @@ end
     leaky = leaky_no_embargo_splits(n; split_kwargs...)
     @test !isempty(label_horizon_violations(leaky, row_sequences, target_of))
     @test !isempty(feature_lookback_violations(leaky, row_sequences, lookback_of))
+end
+
+@testset "Skipped events and incomplete walk-forward windows" begin
+    options = (validation_size = 1, test_size = 1, embargo = 2, max_horizon = 2)
+    sequences = [1, 2, 10, 11, 11, 12, 13, 20, 23]
+    folds = walk_forward_splits(9; train_size = 2, row_sequences = sequences, options...)
+    wide = UInt64(typemax(Int)) .+ UInt64.(sequences)
+    @test walk_forward_splits(9; train_size = 2, row_sequences = wide, options...) == folds
+    @test length(folds) == 2
+    @test folds[1].validation == 3:3
+    @test folds[1].test == 7:7
+    @test folds[2].validation == 8:8
+    @test folds[2].test == 9:9
+    @test all(split -> split.embargo == 2, folds)
+    @test_throws ArgumentError ChronologicalSplit(1:2, 3:3, 7:7, 2)
+    @test_throws ArgumentError ChronologicalSplit(1:2, 6:6, 9:9, 2)
+    @test_throws ArgumentError walk_forward_splits(
+        4;
+        train_size = 2,
+        row_sequences = [4, 1, 4, 7],
+        options...,
+    )
+    for size in (9, 10)
+        @test_throws ArgumentError walk_forward_splits(
+            9;
+            train_size = size,
+            row_sequences = sequences,
+            options...,
+        )
+    end
 end
 
 # ── 2. RidgeClassifier labels stay inside the training frame ────────────────
