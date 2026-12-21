@@ -207,7 +207,74 @@ The vendored `metabolic-ledger.parity.v1` fixtures (with `PROVENANCE.json` recor
 the source commit and SHA-256 of each file) are replayed by `run_parity_fixture`, and
 `parity_document` emits a long/flat simulation in the same schema for the Rust
 harness. `decision_records` and `fill_records` emit normalized JSON-ready records for
-a later trajectory export; that export is not implemented here.
+the trajectory export.
+
+## Experiment runner and trajectory export
+
+`load_experiment_config` reads a validated `dendritetrader.experiment.v1` TOML file
+(dataset path and optional pinned hash, account, latency, feed, fill model, fees,
+risk limits, policy, split sizes and outcome horizons). `run_experiment` executes it
+end to end: it loads and hashes the replay session, builds a chronological
+train/embargo/validation/embargo/test split over event positions, fits the declared
+baseline model and the `RollingZScore` on **train rows only**, drives `simulate!`
+with a wrapped decision function that may only act on the `evaluate_on` phase, and
+emits the issue #76 trajectory export. `evaluate_on` is `test`, `validation_test`,
+or `all`. An external policy can act on training observations in `all` mode for
+in-sample diagnostics. The fitted forecast policy first becomes available after
+training. The execution replay ends at the last test event. Any remaining input
+events have phase `unused` and are excluded from execution.
+`write_artifacts` writes the artifact set: `manifest.json`, `metrics.json`,
+`predictions.jsonl`, `trajectory.jsonl`, `snn_trajectory.jsonl`,
+`normalization.json` and `summary.md`. Each file is written atomically (unique
+temp file then a no-clobber hard link) and the manifest — which records the SHA-256 of every other
+artifact — is written last. Artifact paths must not already exist, so use a fresh output directory. A manifest whose hashes match the files on disk
+marks a complete set. If publication is interrupted, retry into a fresh directory,
+for example `julia --project=. scripts/run_experiment.jl config.toml fresh-output`.
+
+Each `trajectory.jsonl` row is a `paper_trajectory_step` preserving
+`market state -> signal -> decision -> paper action -> outcome`: the observed book
+and causal feature row, the forecast or external signal, every intent with its
+accept/reject record, the reported account state, and per-horizon outcomes
+(`events`, `wall_ns`, `close`, `session_end`) carrying paper PnL in integer
+subunits, return in parts-per-million of entry equity, window maximum drawdown,
+and MAE/MFE in integer subunits. Rejected decisions — including orders the venue
+refused at activation — appear as `rejected` / `rejected_at_activation` without
+fabricated PnL. `snn_trajectory.jsonl` is the compact supervisor-training view:
+phase, raw features, causal train-normalized features where available, offline train-normalized features, the signal, the decision target and per-horizon
+paper PnL. The offline normalized field uses the complete training fit and is intended for offline model fitting. The compact export uses a null decision target when the policy did
+not run and uses `cancel` for cancellation-only calls. Its outcomes only include
+completed windows that end within the row's contiguous phase segment. For a
+wall-clock reward, market replay must cover its deadline. The full trajectory
+also reports later ledger endpoints, such as order expiry, without assuming
+market data exists beyond the final venue event. The compact `outcome_end_ts_ns`
+field records the sampled endpoint for each reward, including wall-clock windows
+and `outcome_complete_ts_ns` records when the window becomes complete. Wall-clock windows are
+resolved at the last ledger step at or before the requested deadline; all steps at an exact deadline are included. Full trajectory outcomes can cross phase
+boundaries. Horizon aggregates summarize overlapping windows. The simulation
+metrics report run-level PnL. `compare_experiments` compares independently
+produced test-only runs after checking their shared data, split, risk, execution,
+seed and horizon assumptions. A neural candidate can be supplied through the
+external-policy callbacks; only qualified candidates should be compared.
+Comparisons require a verifiable single OpenBLAS backend, its loaded library checksum,
+thread count and attributed routine routing. Other backend configurations can run and
+publish artifacts, but are rejected for comparison until their settings can be verified.
+External callbacks must keep BLAS settings stable throughout a run. Endpoint snapshots
+cannot detect temporary changes, and effective Julia package preferences are not recorded.
+Before comparing external policies, independently verify their inference settings throughout
+each run, including preferences and transient BLAS settings, and pass
+`external_inference_settings_verified=true` to attest that verification. Comparisons reject
+runs whose loaded package IDs or BLAS settings differ at their endpoints. Orders whose
+activation would cross a phase boundary remain visible as pending until that boundary,
+when they expire before activation. Run-level drawdown is sampled at
+ledger steps, while horizon excursions also include the fill states retained in the audit.
+Forecast scores include the multiclass Brier score and per-class error rates,
+with validation and test reported separately. Overlapping window statistics are
+not trade win rates. The manifest records code provenance (including
+resolved dependency versions), dataset and result hashes, seeds,
+split boundaries, normalization parameters, assumptions and diagnostic flags
+(zero-latency, zero-cost); `run_id` and `core_hash` cover only the deterministic
+core. `scripts/run_experiment.jl` is the CLI;
+`experiments/configs/001_imbalance_baseline.toml` is the smallest runnable example.
 
 ## API reference
 
@@ -236,6 +303,14 @@ label_event_horizon
 MovementTarget
 ChronologicalSplit
 walk_forward_splits
+chronological_split
+OutcomeHorizonSpec
+ExperimentConfig
+load_experiment_config
+TrajectoryCall
+ExperimentResult
+run_experiment
+write_artifacts
 ForecastHorizon
 Forecast
 StationaryModel
@@ -292,3 +367,13 @@ weighted_cost_basis_ticks
 in_parity_subset
 reconciles
 ```
+
+In `validation_test` mode the paper account and resting orders continue across phases.
+Test rewards and metrics can therefore include exposure from validation actions; exports
+label test rows with `prior_phase_exposure`, and metrics report the continuous exposure.
+In `all` mode validation and embargo rows can also inherit exposure from earlier orders.
+Use test-only runs for isolated held-out comparisons; `compare_experiments` requires them.
+
+Experiment results retain top-of-book prices and sizes; external callbacks receive the full observed book during each decision. Reconstruct deeper levels by replaying the original input identified by the manifest's dataset hash and matching the audit event sequence. The audit alone is not a full-depth book history.
+
+A `close` horizon ends when the anchored position becomes flat or reverses sign; a reversal closes the old position and opens a new one.

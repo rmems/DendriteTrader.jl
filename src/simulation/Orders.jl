@@ -127,7 +127,7 @@ mutable struct PaperOrder
     info_sequence::Int64
     info_available_ts_ns::Int64
     decision_ts_ns::Int64
-    activation_ts_ns::Int64
+    activation_ts_ns::Int128
     status::Symbol
     remaining_lots::Int64
     filled_lots::Int64
