@@ -260,8 +260,9 @@ Result of a backtest run.
 - `calmar_ratio`: Calmar ratio
 - `decision_summary`: executed and rejected engine decisions, rejection counts in
   a fixed category order (including zeros), and `skipped_same_side` inputs.
-  Skipped inputs never reach the engine. Older positional constructors summarize
-  their supplied events and set `skipped_same_side` to `nothing` (unavailable).
+  Skipped inputs never reach the engine. Older positional constructors snapshot
+  their supplied events, summarize that snapshot, and set `skipped_same_side`
+  to `nothing` (unavailable).
 """
 struct BacktestResult
     config::BacktestConfig
@@ -296,7 +297,7 @@ function BacktestResult(
     sortino_ratio,
     calmar_ratio,
 )
-    recorded = convert(Vector{SignalEvent}, events)
+    recorded = copy(convert(Vector{SignalEvent}, events))
     return BacktestResult(
         config,
         initial_balance,

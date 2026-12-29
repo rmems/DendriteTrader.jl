@@ -81,8 +81,13 @@ using DendriteTrader
         ]
         @test result.final_balance ≈ 10_000 + pnl
 
-        legacy_fields = ntuple(i -> getfield(result, i), 13)
-        for legacy in (BacktestResult(legacy_fields[1:10]...), BacktestResult(legacy_fields...))
+        caller_events = copy(result.events)
+        legacy_fields = ntuple(i -> i == 6 ? caller_events : getfield(result, i), 13)
+        short_form = BacktestResult(legacy_fields[1:10]...)
+        full_form = BacktestResult(legacy_fields...)
+        empty!(caller_events)
+        for legacy in (short_form, full_form)
+            @test fields.(legacy.events) == fields.(logged)
             @test legacy.decision_summary.rejection_counts == summary.rejection_counts
             @test legacy.decision_summary.executed == 2
             @test legacy.decision_summary.rejected == 4
