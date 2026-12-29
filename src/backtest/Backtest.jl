@@ -184,6 +184,61 @@ struct TradeRecord
     is_closed::Bool
 end
 
+const _REJECTION_CATEGORIES = (
+    :gate_reject,
+    :neutral_reject,
+    :sizing_reject,
+    :absolute_cap_reject,
+    :relative_cap_reject,
+    :zero_reject,
+    :portfolio_reject,
+    :other_reject,
+)
+
+struct BacktestDecisionSummary
+    executed::Int
+    rejected::Int
+    skipped_same_side::Union{Int, Nothing}
+    rejection_counts::NamedTuple{_REJECTION_CATEGORIES, NTuple{length(_REJECTION_CATEGORIES), Int}}
+end
+
+function _rejection_category(event::SignalEvent)
+    if event.event_type == "max_position_reject"
+        startswith(event.reason, "exceeds_max_position:") && return :absolute_cap_reject
+        startswith(event.reason, "exceeds_max_position_fraction:") && return :relative_cap_reject
+    elseif event.event_type == "gate_reject"
+        return :gate_reject
+    elseif event.event_type == "neutral_reject"
+        return :neutral_reject
+    elseif event.event_type == "sizing_reject"
+        return :sizing_reject
+    elseif event.event_type == "zero_reject"
+        return :zero_reject
+    elseif event.event_type == "portfolio_reject"
+        return :portfolio_reject
+    end
+    return :other_reject
+end
+
+function _decision_summary(events, skipped_same_side)
+    counts = Dict(category => 0 for category in _REJECTION_CATEGORIES)
+    executed = 0
+    for event in events
+        # Older SignalEvents carry the outcome in event_type alone.
+        if event.executed || event.event_type == "executed"
+            executed += 1
+        else
+            counts[_rejection_category(event)] += 1
+        end
+    end
+    return BacktestDecisionSummary(
+        executed,
+        length(events) - executed,
+        skipped_same_side,
+        NamedTuple{_REJECTION_CATEGORIES}(map(category -> counts[category], _REJECTION_CATEGORIES)),
+    )
+end
+
 """
     BacktestResult
 
@@ -203,6 +258,11 @@ Result of a backtest run.
 - `sharpe_ratio`: annualized Sharpe ratio
 - `sortino_ratio`: annualized Sortino ratio
 - `calmar_ratio`: Calmar ratio
+- `decision_summary`: executed and rejected engine decisions, rejection counts in
+  a fixed category order (including zeros), and `skipped_same_side` inputs.
+  Skipped inputs never reach the engine. Older positional constructors snapshot
+  their supplied events, summarize that snapshot, and set `skipped_same_side`
+  to `nothing` (unavailable).
 """
 struct BacktestResult
     config::BacktestConfig
@@ -218,6 +278,42 @@ struct BacktestResult
     sharpe_ratio::Float64
     sortino_ratio::Float64
     calmar_ratio::Float64
+    decision_summary::BacktestDecisionSummary
+end
+
+# Preserve the former full positional form and its field conversions.
+function BacktestResult(
+    config,
+    initial_balance,
+    final_balance,
+    equity_curve,
+    trade_log,
+    events,
+    total_return,
+    max_drawdown,
+    win_rate,
+    total_trades,
+    sharpe_ratio,
+    sortino_ratio,
+    calmar_ratio,
+)
+    recorded = copy(convert(Vector{SignalEvent}, events))
+    return BacktestResult(
+        config,
+        initial_balance,
+        final_balance,
+        equity_curve,
+        trade_log,
+        recorded,
+        total_return,
+        max_drawdown,
+        win_rate,
+        total_trades,
+        sharpe_ratio,
+        sortino_ratio,
+        calmar_ratio,
+        _decision_summary(recorded, nothing),
+    )
 end
 
 # Preserve the 10-argument positional constructor for backward compatibility.
@@ -349,12 +445,14 @@ function run_backtest(
     trade_log = TradeRecord[]
     balance = config.initial_balance
     positions = Dict{String, OpenPosition}()
+    skipped_same_side = 0
 
     for signal in signals
         # Skip same-side re-entry before invoking the engine so that no executed
         # event is recorded for a fill that leaves the ledger unchanged.
         existing = get(positions, signal.ticker, nothing)
         if existing !== nothing && existing.side == signal.side
+            skipped_same_side += 1
             positions[signal.ticker] = OpenPosition(
                 existing.entry_price,
                 existing.units,
@@ -475,6 +573,7 @@ function run_backtest(
     calmar = compute_calmar_ratio(total_return, max_dd, n_periods, is_calendar_days)
 
     close_log!(engine)
+    recorded = events(engine)
 
     return BacktestResult(
         config,
@@ -482,7 +581,7 @@ function run_backtest(
         final_balance,
         equity_curve,
         trade_log,
-        events(engine),
+        recorded,
         total_return,
         max_dd,
         wr,
@@ -490,6 +589,7 @@ function run_backtest(
         sr,
         sortino,
         calmar,
+        _decision_summary(recorded, skipped_same_side),
     )
 end
 
@@ -676,6 +776,14 @@ function print_summary(result::BacktestResult)
     println("  Max Drawdown:       -$(round(result.max_drawdown, digits=2))%")
     println("  Win Rate:           $(round(result.win_rate * 100, digits=1))%")
     println("  Total Trades:       $(result.total_trades)")
+    summary = result.decision_summary
+    println("  Executed Decisions: $(summary.executed)")
+    println("  Rejected Decisions: $(summary.rejected)")
+    for (category, count) in pairs(summary.rejection_counts)
+        println("    $(category): $(count)")
+    end
+    skipped = something(summary.skipped_same_side, "unavailable")
+    println("  Skipped Same-Side:  $(skipped)")
     println("───────────────────────────────────────────")
     println("  Sharpe Ratio:       $(round(result.sharpe_ratio, digits=3))")
     println("  Sortino Ratio:      $(round(result.sortino_ratio, digits=3))")

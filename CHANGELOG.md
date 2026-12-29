@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Legacy backtests report executed decisions, rejection counts by reason, and
+  same-side skips separately, including distinct absolute and relative cap counts (RM-2291).
+
 - The observation-timing regression acknowledges sampling under a held state lock,
   including a deliberately delayed contender, without wall-clock thresholds (RM-2114, #122).
 
